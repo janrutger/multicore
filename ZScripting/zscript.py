@@ -11,21 +11,118 @@ from assemblerV3 import assemble
 from ZSparser import ZScriptExpander as MacroExpander
 
 
+# def resolve_macro_includes(source_code, source_file_path, library_name="std_macros.zs"):
+#     """
+#     Scant naar 'INCLUDE macro1, macro2' en injecteert uitsluitend 
+#     de gevraagde macro-definities uit het centrale macro-bestand.
+#     Zoekt transparant in de map van het .zs bestand óf de huidige werkmap.
+#     """
+#     # 1. Bepaal het zoekpad: eerst in de map van het bronbestand, dan lokaal
+#     source_dir = os.path.dirname(os.path.abspath(source_file_path))
+#     library_path = os.path.join(source_dir, library_name)
+
+#     # Fallback naar huidige werkomgeving als hij niet in de submap staat
+#     if not os.path.exists(library_path):
+#         library_path = library_name
+
+#     # 2. Controleer of het macro-bestand bestaat zodra er een INCLUDE statement is
+#     if not os.path.exists(library_path):
+#         if "INCLUDE" in source_code:
+#             raise FileNotFoundError(
+#                 f"\n[ZScript Preprocessor Fout] Macro-bibliotheek '{library_name}' niet gevonden!\n"
+#                 f"Gezocht op pad: '{os.path.abspath(library_path)}'"
+#             )
+#         return source_code
+
+#     # 3. Lees alle macro's in uit het centrale bestand
+#     with open(library_path, "r", encoding="utf-8") as f:
+#         lib_content = f.read()
+
+#     # Extraheer alle MACRO definities met hun inhoud
+#     macro_pattern = r'(MACRO\s+([a-zA-Z0-9_]+)\s*\([^)]*\)\s*\{[^}]*\})'
+#     available_macros = {}
+#     for full_macro, macro_name in re.findall(macro_pattern, lib_content, re.DOTALL):
+#         available_macros[macro_name] = full_macro
+
+#     # 4. Zoek alle INCLUDE regels in het bronbestand
+#     include_line_pattern = r'^\s*INCLUDE\s+([a-zA-Z0-9_,\s]+)$'
+    
+#     def process_include(match):
+#         raw_names = match.group(1)
+#         # Filter leeg, spaties en eventueel dubbelgeschreven 'INCLUDE' eruit
+#         requested_names = [
+#             name.strip() for name in re.split(r'[,\s]+', raw_names) 
+#             if name.strip() and name.strip().upper() != 'INCLUDE'
+#         ]
+        
+#         extracted_code = []
+#         for name in requested_names:
+#             if name in available_macros:
+#                 extracted_code.append(f"    ; --- INCLUDED MACRO: {name} ---")
+#                 extracted_code.append(available_macros[name])
+#                 print(f"[ZScript Preprocessor Load] Macro '{name}' succesvol geladen uit '{library_name}'")
+#             else:
+#                 raise NameError(f"[ZScript Preprocessor Fout] Macro '{name}' niet gevonden in '{library_path}'!")
+        
+#         return "\n".join(extracted_code)
+
+#     # Gebruik re.MULTILINE zodat ^ en $ echt per regel werken
+#     processed_source = re.sub(include_line_pattern, process_include, source_code, flags=re.MULTILINE | re.IGNORECASE)
+#     return processed_source
+
+def _extract_macros_from_library(lib_content):
+    """
+    Extraheert alle MACRO <naam>(...) { ... } definities uit lib_content
+    met accolade-diepte, zodat geneste blokken (ATOMIC, IF, ELSE) heel blijven.
+    """
+    available_macros = {}
+    header_pattern = re.compile(r'MACRO\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\([^)]*\)\s*\{')
+
+    pos = 0
+    length = len(lib_content)
+
+    while pos < length:
+        match = header_pattern.search(lib_content, pos)
+        if not match:
+            break
+
+        macro_name = match.group(1)
+        start_idx = match.start()
+        brace_idx = match.end() - 1  # Wijst op de openings-'{'
+        depth = 0
+        i = brace_idx
+
+        while i < length:
+            ch = lib_content[i]
+            if ch == '{':
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+                if depth == 0:
+                    available_macros[macro_name] = lib_content[start_idx : i + 1]
+                    pos = i + 1
+                    break
+            i += 1
+        else:
+            raise SyntaxError(
+                f"[ZScript Preprocessor Fout] Onbalans in accolades bij MACRO '{macro_name}'."
+            )
+
+    return available_macros
+
+
 def resolve_macro_includes(source_code, source_file_path, library_name="std_macros.zs"):
     """
-    Scant naar 'INCLUDE macro1, macro2' en injecteert uitsluitend 
+    Scant naar 'INCLUDE macro1, macro2' en injecteert uitsluitend
     de gevraagde macro-definities uit het centrale macro-bestand.
     Zoekt transparant in de map van het .zs bestand óf de huidige werkmap.
     """
-    # 1. Bepaal het zoekpad: eerst in de map van het bronbestand, dan lokaal
     source_dir = os.path.dirname(os.path.abspath(source_file_path))
     library_path = os.path.join(source_dir, library_name)
 
-    # Fallback naar huidige werkomgeving als hij niet in de submap staat
     if not os.path.exists(library_path):
         library_path = library_name
 
-    # 2. Controleer of het macro-bestand bestaat zodra er een INCLUDE statement is
     if not os.path.exists(library_path):
         if "INCLUDE" in source_code:
             raise FileNotFoundError(
@@ -34,27 +131,20 @@ def resolve_macro_includes(source_code, source_file_path, library_name="std_macr
             )
         return source_code
 
-    # 3. Lees alle macro's in uit het centrale bestand
     with open(library_path, "r", encoding="utf-8") as f:
         lib_content = f.read()
 
-    # Extraheer alle MACRO definities met hun inhoud
-    macro_pattern = r'(MACRO\s+([a-zA-Z0-9_]+)\s*\([^)]*\)\s*\{[^}]*\})'
-    available_macros = {}
-    for full_macro, macro_name in re.findall(macro_pattern, lib_content, re.DOTALL):
-        available_macros[macro_name] = full_macro
+    available_macros = _extract_macros_from_library(lib_content)
 
-    # 4. Zoek alle INCLUDE regels in het bronbestand
     include_line_pattern = r'^\s*INCLUDE\s+([a-zA-Z0-9_,\s]+)$'
-    
+
     def process_include(match):
         raw_names = match.group(1)
-        # Filter leeg, spaties en eventueel dubbelgeschreven 'INCLUDE' eruit
         requested_names = [
-            name.strip() for name in re.split(r'[,\s]+', raw_names) 
+            name.strip() for name in re.split(r'[,\s]+', raw_names)
             if name.strip() and name.strip().upper() != 'INCLUDE'
         ]
-        
+
         extracted_code = []
         for name in requested_names:
             if name in available_macros:
@@ -63,12 +153,10 @@ def resolve_macro_includes(source_code, source_file_path, library_name="std_macr
                 print(f"[ZScript Preprocessor Load] Macro '{name}' succesvol geladen uit '{library_name}'")
             else:
                 raise NameError(f"[ZScript Preprocessor Fout] Macro '{name}' niet gevonden in '{library_path}'!")
-        
+
         return "\n".join(extracted_code)
 
-    # Gebruik re.MULTILINE zodat ^ en $ echt per regel werken
-    processed_source = re.sub(include_line_pattern, process_include, source_code, flags=re.MULTILINE | re.IGNORECASE)
-    return processed_source
+    return re.sub(include_line_pattern, process_include, source_code, flags=re.MULTILINE | re.IGNORECASE)
 
 def main():
     parser = argparse.ArgumentParser(

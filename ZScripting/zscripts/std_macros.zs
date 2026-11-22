@@ -59,6 +59,7 @@ MACRO heap_init(heap_base, heap_size) {
 
     ; [heap_base + 1] = heap_size
     LDI A, heap_size
+    SUBI A, 3                       ; echte heap size is heapsize - headersize (3)
     STX A, 1
 
     ; [heap_base + 2] = heap_base + 3 (bumper start)
@@ -224,4 +225,147 @@ MACRO free(ptr_reg) {
         FAIL _fr_unlock
 
     UNLOCK HEAP_BASE
+}
+
+; ==============================================================================
+;   ONGENESTE SHARED RINGBUFFER QUEUE MACRO'S (Volledig atomair, ongenest)
+;   Vereiste PRIVATE scratch in MAP:
+;     PRIVATE _que_count 1
+;     PRIVATE _que_cap 1
+;     PRIVATE _que_idx 1
+;     PRIVATE _que_item_save 1
+;     PRIVATE _que_create_save 1
+; ==============================================================================
+
+MACRO qcreate(q_base, cap_const) {
+    ATOMIC [q_base] {
+        STO A, _que_create_save
+
+        LDI I, 2
+        LDI A, 0
+        STX A, q_base
+
+        LDI I, 3
+        LDI A, 0
+        STX A, q_base
+
+        LDI I, 4
+        LDI A, 0
+        STX A, q_base
+
+        LDI I, 1
+        LDI A, cap_const
+        STX A, q_base
+
+        LDM A, _que_create_save
+    }
+}
+
+MACRO qpush(q_base, reg_item) {
+    ATOMIC [q_base] {
+        STO reg_item, _que_item_save
+
+        ; Lees count ([+4]) en capacity ([+1])
+        LDI I, 4
+        LDX I, q_base
+        STO I, _que_count
+
+        LDI I, 1
+        LDX I, q_base
+        STO I, _que_cap
+
+        ; Vergelijk count met capacity met reg_item als kladregister
+        LDM I, _que_count
+        LDM reg_item, _que_cap
+        IF (I == reg_item) TRUE {
+            TSTG I, I               ; Queue vol -> status-vlag FALSE
+        } ELSE {
+            ; 1. Schrijf bewaarde item-pointer naar slot (5 + tail)
+            LDI I, 3
+            LDX I, q_base
+            ADDI I, 5
+            STO I, _que_idx
+
+            LDM reg_item, _que_item_save
+            LDM I, _que_idx
+            STX reg_item, q_base
+
+            ; 2. tail = (tail + 1) % capacity
+            LDI I, 3
+            LDX I, q_base
+            INC I
+            LDM reg_item, _que_cap
+            MOD I, reg_item
+            STO I, _que_cap            ; nieuwe tail tijdelijk in _que_cap
+
+            LDI I, 3
+            LDM reg_item, _que_cap
+            STX reg_item, q_base
+
+            ; 3. count = count + 1
+            LDM I, _que_count
+            INC I
+            STO I, _que_count
+
+            LDI I, 4
+            LDM reg_item, _que_count
+            STX reg_item, q_base
+
+            TSTE I, I               ; Gelukt -> status-vlag TRUE
+        }
+
+        LDM reg_item, _que_item_save
+    }
+}
+
+MACRO qpop(q_base, reg_item) {
+    ATOMIC [q_base] {
+        STO reg_item, _que_item_save
+
+        ; Lees count ([+4])
+        LDI I, 4
+        LDX I, q_base
+        STO I, _que_count
+
+        IF (I ZERO) TRUE {
+            TSTG I, I               ; Queue leeg -> status-vlag FALSE
+            LDM reg_item, _que_item_save
+        } ELSE {
+            ; 1. Lees item-pointer uit slot (5 + head)
+            LDI I, 2
+            LDX I, q_base
+            ADDI I, 5
+            LDX reg_item, q_base
+            STO reg_item, _que_item_save
+
+            ; 2. head = (head + 1) % capacity
+            LDI I, 1
+            LDX I, q_base
+            STO I, _que_cap
+
+            LDI I, 2
+            LDX I, q_base
+            INC I
+            LDM reg_item, _que_cap
+            MOD I, reg_item
+            STO I, _que_cap            ; nieuwe head tijdelijk in _que_cap
+
+            LDI I, 2
+            LDM reg_item, _que_cap
+            STX reg_item, q_base
+
+            ; 3. count = count - 1
+            LDM I, _que_count
+            DEC I
+            STO I, _que_count
+
+            LDI I, 4
+            LDM reg_item, _que_count
+            STX reg_item, q_base
+
+            ; Zet opgehaalde pointer in reg_item en status-vlag TRUE
+            LDM reg_item, _que_item_save
+            TSTE I, I
+        }
+    }
 }
