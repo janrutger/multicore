@@ -24,10 +24,10 @@ MAP {
     PRIVATE SEED 1
 
     ; --- Scratch voor heap- & object-macro's ---
-    PRIVATE _hp_req_size 1
-    PRIVATE _hp_scan_ptr 1
-    PRIVATE _hp_ret_ptr 1
-    PRIVATE _hp_tmp 1
+    ; PRIVATE _hp_req_size 1
+    ; PRIVATE _hp_scan_ptr 1
+    ; PRIVATE _hp_ret_ptr 1
+    ; PRIVATE _hp_tmp 1
 
     ; --- Scratch voor teller-update in workers ---
     PRIVATE _dice_counts_ptr 1

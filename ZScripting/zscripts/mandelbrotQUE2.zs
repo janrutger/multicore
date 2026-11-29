@@ -14,7 +14,7 @@ MAP {
 
     CONST IMG_WIDTH 200
     CONST IMG_HEIGHT 200
-    CONST TOTAL_PIXELS 40000
+    CONST TOTAL_PIXELS 40000        ; 40000 for full picture, 10000, for a quater
     CONST QUE_CAP 64
     CONST MAX_ITER 32
 
@@ -38,23 +38,29 @@ MAP {
     SHARED HEAP_BASE 512        ; Start van dynamische heap
 
     SHARED heap_lock 1
+    ; SHARED task_lock 1
 
-    ; --- Vereiste PRIVATE scratch voor QUE macro's ---
-    PRIVATE _que_count 1
-    PRIVATE _que_cap 1
-    PRIVATE _que_idx 1
-    PRIVATE _que_item_save 1
-    PRIVATE _que_create_save 1
 
-    ; --- Vereiste PRIVATE scratch voor HEAP macro's ---
-    PRIVATE _hp_req_size 1
-    PRIVATE _hp_scan_ptr 1
-    PRIVATE _hp_ret_ptr 1
-    PRIVATE _hp_tmp 1
-
-    INCLUDE startTask, waitMatrix, fmul_round
+    INCLUDE startTaskSave, waitMatrix, fmul_round
     INCLUDE heap_init, malloc, heap_read, heap_write, free
     INCLUDE qcreate, qpush, qpop
+
+    ; MACRO startTaskSave(task, arg) {
+    ;     _retry_spawn:
+    ;         0 -> I
+    ;         ATOMIC [task_lock] {
+    ;             RCONTEXT arg task       ; 1. Probeer remote worker via CIU-netwerk
+    ;             SUCCES _spawn_ok
+    ;             CONTEXT arg task        ; 2. Probeer lokaal op huidige CPU
+    ;             SUCCES _spawn_ok
+    ;             JMP _spawn_done         ; Niet gelukt -> lock netjes verlaten met A = 0
+    ;         _spawn_ok:
+    ;             1 -> I                  ; Gelukt -> markeer A = 1
+    ;         _spawn_done:
+    ;         }
+    ;         TST I, 1
+    ;         JMPF _retry_spawn           ; Pas buiten ATOMIC opnieuw proberen als het faalde
+    ;     }
 }
 
 PROGRAM {
@@ -74,20 +80,20 @@ main:
     OUT A DEV
 
     ; Boot Line-Worker op CPU 1 (uitbreidbaar met CPU 2, 3, ...)
-    1 -> A
+    4 -> A
+    RBOOT A LINE_WORKER_ENTRY
+
+    3 -> A
     RBOOT A LINE_WORKER_ENTRY
 
     2 -> A
     RBOOT A LINE_WORKER_ENTRY
 
-    ; 3 -> A
-    ; RBOOT A LINE_WORKER_ENTRY
+    5 -> A
+    RBOOT A LINE_WORKER_ENTRY
 
-    ; 4 -> A
-    ; RBOOT A LINE_WORKER_ENTRY
-
-    ; 5 -> A
-    ; RBOOT A LINE_WORKER_ENTRY
+    1 -> A
+    RBOOT A LINE_WORKER_ENTRY
     
     ; 6 -> A
     ; RBOOT A LINE_WORKER_ENTRY
@@ -195,7 +201,7 @@ line_pixel_loop:
     MULI X, 200
     ADD X, M
 
-    startTask(MANDEL_PIXEL_TASK, X)
+    startTaskSave(MANDEL_PIXEL_TASK, X)
 
     INC M
     JMP line_pixel_loop

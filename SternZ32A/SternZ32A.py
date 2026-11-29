@@ -5,6 +5,7 @@ import os
 import sys
 import time
 import tkinter as tk
+import random
 from assemblerV2 import assemble
 from frontpanelZ32G import FrontPanel
 from InmosZ32A import CPU
@@ -44,6 +45,8 @@ class SternZ32Mainboard:
         for cpu in self.cpus:
             cpu.ciu.attach_bus(ciu_bus)
 
+        random.seed(42)  # Optioneel: maakt elke stress-test reproduceerbaar
+        self.worker_cpus = self.cpus[1:]
 
         self.show_log = False
 
@@ -52,6 +55,7 @@ class SternZ32Mainboard:
         self.cpus[0].IO(self.io_controller)
 
         # 5. Koppel het Frontpanel (toont Edsgar-cores van Master CPU 0)
+        # headless
         self.panel = FrontPanel(self.root, num_cores=32)
 
         # 6. Firmware laden
@@ -115,8 +119,18 @@ class SternZ32Mainboard:
 
         for _ in range(self.cycles_per_frame):
             if not self.is_system_idle():
-                # A. Tik elke actieve CPU binnen exact dezelfde klokcyclus
-                for cpu in self.cpus:
+                # # A. Tik elke actieve CPU binnen exact dezelfde klokcyclus
+                # for cpu in self.cpus:
+                #     if not cpu.is_completely_idle():
+                #         cpu.tick()
+                
+                # A1. Master / I/O-consumer CPU 0 altijd eerst
+                if not self.cpus[0].is_completely_idle():
+                    self.cpus[0].tick()
+
+                # A2. Overige worker-CPU's in willekeurige volgorde per tick
+                random.shuffle(self.worker_cpus)
+                for cpu in self.worker_cpus:
                     if not cpu.is_completely_idle():
                         cpu.tick()
 

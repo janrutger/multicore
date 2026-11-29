@@ -161,6 +161,14 @@ MAP {
 * `waitMatrix()`: Voert een cluster-brede barrier-synchronisatie (`ALLSYNC`) uit.
 * `fmul_round(Rx, Ry, scale, half)`: Fixed-point vermenigvuldiging met round-to-nearest afronding.
 
+Met `INCLUDE` in het `MAP`-blok haal je specifiek één of meer macro's uit `std_macros.zs` op. Als in `std_macros.zs` een bijbehorend `DECLARE <macro_naam> { ... }` blok staat, injecteert de pre-processor ook automatisch de benodigde declaraties (zoals `PRIVATE` scratch-variabelen) zonder dubbele regels.
+
+Aanvullende macro's in `std_macros.zs`:
+* `fdiv_round(Rx, denominator, scale_val, half_val)`: Fixed-point deling met round-to-nearest afronding.
+* `heap_init(heap_base, heap_size)`, `malloc(rx)`, `heap_read(ptr_reg, idx_val, out_reg)`, `heap_write(ptr_reg, idx_val, val_reg)`, `free(ptr_reg)`: Beheert een heap met header `[0]=Mutex, [1]=Size, [2]=Bumper` en objecten `[0]=Mutex, [1]=Status (0=FREE, 1=ALLOC), [2]=Size, [3..]=Payload` (met `LOCK`/`UNLOCK` en `LOCKP`/`UNLOCKP`).
+* `qcreate(q_base, cap_const)`, `qpush(q_base, reg_item)`, `qpop(q_base, reg_item)`: Atomische ringbuffer-queue operaties binnen `ATOMIC [q_base]`.
+* `startTaskSave(task, arg)`: Thread-safe variant van `startTask` die `RCONTEXT` en `CONTEXT` rond een gedeelde lock (`SHARED task_lock 1` via `DECLARE`) uitvoert om race conditions bij het spawnen vanuit meerdere workers te voorkomen.
+
 ---
 
 ## 5. Dataflow & Geheugentoegang (`->`)
@@ -288,7 +296,11 @@ SPAWN WORKER_LABEL A UNTIL (I == MAX) TRUE UPDATE {
 5. Zodra alle taken zijn uitgestuurd, wacht de drain-fase met `JOIN` en `SYNC` tot alle lopende workers zijn geoogst.
 
 ### 7.3 `ATOMIC` Kritieke Secties
-Wanneer meerdere parallelle workers tegelijkertijd gedeelde data in `SHARED` RAM aanpassen, voorkomt het `ATOMIC`-statement race conditions door middel van een hardware spin-lock (`LOCK` / `UNLOCK`) op een mutex-adres.
+Wanneer meerdere parallelle workers tegelijkertijd gedeelde data in `SHARED` RAM aanpassen, voorkomt het `ATOMIC`-statement race conditions door middel van een hardware spin-lock (`LOCK` / `UNLOCK` of `LOCKP` / `UNLOCKP`).
+
+`ATOMIC` accepteert zowel een symbool/adres (zoals `ATOMIC [MUTEX_LOCK] { ... }` of `ATOMIC MUTEX_LOCK { ... }`) als een register (`ATOMIC I { ... }`):
+* Bij een adres of symbool genereert de compiler `LOCK` en `UNLOCK`.
+* Bij een register (zoals een pointer in `I` of een ander register) genereert de compiler `LOCKP` en `UNLOCKP` voor register-indirecte locking.
 
 ```zscript
 MAP {
@@ -298,7 +310,7 @@ MAP {
 
 PROGRAM {
 worker:
-    ATOMIC MUTEX_LOCK {
+    ATOMIC [MUTEX_LOCK] {
         [SHARED_COUNTER] -> K
         INC K
         K -> [SHARED_COUNTER]
@@ -393,6 +405,7 @@ Alle onderstaande mnemonics kunnen rechtstreeks in het `PROGRAM`-blok en binnen 
 | `ANDI` | `Rx, val` | Bitwise AND met immediate: `Rx = Rx & val` |
 | `SHIFTL` | `Rx, val` | Bitwise shift naar links met `val` posities |
 | `SHIFTR` | `Rx, val` | Bitwise shift naar rechts met `val` posities |
+| `ROTL32` | `Rx, val` | 32-bit rotatie naar links van `Rx` over `val` bits |
 | `RND32` | `Rx, val` | 32-bit pseudo-random mixer op state `Rx` met constante `val` |
 
 ### Vergelijkingen & Sprongen (Branching)
@@ -411,9 +424,10 @@ Alle onderstaande mnemonics kunnen rechtstreeks in het `PROGRAM`-blok en binnen 
 ### Concurrency, Systeem & Hardware I/O
 | Instructie | Operanden | Beschrijving |
 | :--- | :--- | :--- |
+| `NOP` | — | Geen operatie (lege cyclus) |
 | `CONTEXT` | `Rx, label` | Start lokale uCore op `label` en geef `Rx` mee |
 | `RCONTEXT` | `Rx, label` | Start remote uCore via CIU op `label` en geef `Rx` mee |
-| `RBOOT` | `Rx, label` | Start remote CPU met ID `Rx` op `label` |
+| `RBOOT` | `Rx, label` | Start remote CPU/link met ID `Rx` op `label` |
 | `JOIN` | `Rx, label` | Oogst resultaat in `Rx` als context klaar is; spring anders naar `label` |
 | `CLOSE` | — | Sluit context af en behoud resultaat in startregister voor `JOIN` |
 | `AUTOCLOSE` | — | Sluit context af en geef uCore direct vrij |
@@ -421,6 +435,8 @@ Alle onderstaande mnemonics kunnen rechtstreeks in het `PROGRAM`-blok en binnen 
 | `ALLSYNC` | `label` | Spring naar `label` zolang er nog contexten in het cluster actief zijn |
 | `LOCK` | `addr` | Atomaire test-and-set op mutex-adres `addr` (zet `SUCCES` bij winst) |
 | `UNLOCK` | `addr` | Geeft mutex-adres `addr` weer vrij |
+| `LOCKP` | `Rx` | Atomaire test-and-set op het adres in register `Rx` (zet `SUCCES`/`FAIL`) |
+| `UNLOCKP` | `Rx` | Geeft het mutex-adres in register `Rx` weer vrij |
 | `CPUID` | `Rx` | Laadt het ID van de huidige CPU in `Rx` |
 | `PID` | `Rx` | Laadt het ID van de Parent CPU in `Rx` |
 | `OUT` | `Rx, port` | Schrijft register `Rx` naar I/O-poort `port` |
@@ -428,16 +444,3 @@ Alle onderstaande mnemonics kunnen rechtstreeks in het `PROGRAM`-blok en binnen 
 | `IOSYNC` | — | Geeft een kloktik aan de I/O-controller |
 | `SUSPEND` | — | Pauzeert de huidige CPU |
 | `HALT` | — | Stopt de executie volledig |
-
-### Low-level CIU Mailbox Instructies
-*(Worden doorgaans gegenereerd door `WRITE` en `READ`, maar zijn ook direct aanroepbaar)*
-
-| Instructie | Operanden | Beschrijving |
-| :--- | :--- | :--- |
-| `MSG_START` | `Rx, Ry` | Start uitgaand bericht met tag `Rx` en grootte `Ry`; `Ry` ontvangt `TxSlotID` |
-| `MSG_WRITE` | `Ry, Rx` | Schrijft waarde `Rx` naar mailbox-slot `Ry` |
-| `MSG_DONE` | `Ry` | Markeert uitgaand bericht in slot `Ry` als verzendklaar |
-| `MSG_PROBE` | `Rx` | Controleert of er een bericht met tag `Rx` klaarstaat (zet `SUCCES`/`FAIL`) |
-| `MSG_OPEN` | `Rx` | Claimt het gevonden bericht en plaatst het `RxSlotID` in `Rx` |
-| `MSG_READ` | `Ry, Rx` | Leest het volgende payload-woord uit slot `Ry` in register `Rx` |
-| `MSG_CLOSE` | `Ry` | Sluit het inkomende mailbox-slot `Ry` en geeft het vrij |

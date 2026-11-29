@@ -13,6 +13,27 @@ MACRO startTask(task, arg) {
     _spawnd:
 }
 
+DECLARE startTaskSave {
+    SHARED task_lock 1
+}
+
+MACRO startTaskSave(task, arg) {
+    _retry_spawn:
+        0 -> I
+        ATOMIC [task_lock] {
+            RCONTEXT arg task       ; 1. Probeer remote worker via CIU-netwerk
+            SUCCES _spawn_ok
+            CONTEXT arg task        ; 2. Probeer lokaal op huidige CPU
+            SUCCES _spawn_ok
+            JMP _spawn_done         ; Niet gelukt -> lock netjes verlaten met I = 0
+        _spawn_ok:
+            1 -> I                  ; Gelukt -> markeer I = 1
+        _spawn_done:
+        }
+        TST I, 1
+        JMPF _retry_spawn           ; Pas buiten ATOMIC opnieuw proberen als het faalde
+}
+
 
 MACRO rand(val, size) {
         LDM val SEED       
@@ -45,6 +66,13 @@ MACRO fdiv_round(Rx, denominator, scale_val, half_val) {
 ; Object layout: [0]=Mutex, [1]=Status (0=FREE,1=ALLOC), [2]=Size, [3..]=Payload
 ; Heap header:   [0]=Mutex, [1]=Size, [2]=Bumper
 ; ==========================================================
+
+DECLARE heap_init {
+    PRIVATE _hp_req_size 1
+    PRIVATE _hp_scan_ptr 1
+    PRIVATE _hp_ret_ptr 1
+    PRIVATE _hp_tmp 1
+}
 
 MACRO heap_init(heap_base, heap_size) {
     LDI I, 0
@@ -220,9 +248,7 @@ MACRO free(ptr_reg) {
     STX ptr_reg, 1
     LDM ptr_reg, _hp_tmp
 
-    _fr_unlock:
-        UNLOCKP ptr_reg
-        FAIL _fr_unlock
+    UNLOCKP ptr_reg    
 
     UNLOCK HEAP_BASE
 }
@@ -236,6 +262,15 @@ MACRO free(ptr_reg) {
 ;     PRIVATE _que_item_save 1
 ;     PRIVATE _que_create_save 1
 ; ==============================================================================
+
+DECLARE qcreate {
+    PRIVATE _que_count 1
+    PRIVATE _que_cap 1
+    PRIVATE _que_idx 1
+    PRIVATE _que_item_save 1
+    PRIVATE _que_create_save 1
+}
+
 
 MACRO qcreate(q_base, cap_const) {
     ATOMIC [q_base] {
@@ -367,5 +402,153 @@ MACRO qpop(q_base, reg_item) {
             LDM reg_item, _que_item_save
             TSTE I, I
         }
+    }
+}
+
+; ==========================================================
+; BIT-PACKED bit_get and bit_flip
+; ==========================================================
+
+MACRO bit_get(r, bit) {
+    SHIFTR r, bit
+    ANDI r, 1
+}
+
+MACRO bit_flip(r, bit) {
+    LDI I, 1
+    SHIFTL I, bit
+    XOR r, I
+}
+
+
+
+; ==========================================================
+; GRID 2D macro's (veilige assembly-vorm)
+; ==========================================================
+DECLARE grid2d_init {
+    PRIVATE _g2d_init 1
+    PRIVATE _g2d_save_i 1
+    PRIVATE _g2d_save_rx 1
+    PRIVATE _g2d_save_ry 1
+    PRIVATE _g2d_zero 1
+    PRIVATE _g2d_idx 1
+}
+
+MACRO grid2d_init(grid_arr, Rx_size, Ry_size) {
+    ATOMIC [_g2d_init] {
+        STO I, _g2d_save_i
+        STO Rx_size, _g2d_save_rx
+        STO Ry_size, _g2d_save_ry
+
+        ; Zet 0 klaar in _g2d_zero en start rij-index _g2d_idx op 0
+        LDI I, 0
+        STO I, _g2d_zero
+        STO I, _g2d_idx
+
+    _g2d_init_loop:
+        LDM I, _g2d_idx
+        TSTE I, Ry_size
+        JMPT _g2d_init_done
+
+        ; Schrijf 0 naar grid_arr[idx] met I als index en Rx_size als tijdelijke 0-bron
+        LDM Rx_size, _g2d_zero
+        STX Rx_size, grid_arr
+
+        ; Herstel Rx_size (breedte) en verhoog index _g2d_idx
+        LDM Rx_size, _g2d_save_rx
+        LDM I, _g2d_idx
+        INC I
+        STO I, _g2d_idx
+        JMP _g2d_init_loop
+
+    _g2d_init_done:
+        LDM Rx_size, _g2d_save_rx
+        LDM Ry_size, _g2d_save_ry
+        LDM I, _g2d_save_i
+    }
+}
+
+; ##### grid2d_get
+DECLARE grid2d_get {
+    PRIVATE _g2d_get 1
+    PRIVATE _g2d_get_save_i 1
+    PRIVATE _g2d_get_save_rx 1
+    PRIVATE _g2d_get_save_ry 1
+}
+
+MACRO grid2d_get(grid_arr, Rx, Ry, Rout) {
+    ATOMIC [_g2d_get] {
+        STO I, _g2d_get_save_i
+        STO Rx, _g2d_get_save_rx
+        STO Ry, _g2d_get_save_ry
+
+        ; 1. Laad rijwoord op index Ry uit grid_arr in Rout
+        LD I, Ry
+        LDX Rout, grid_arr
+
+        ; 2. Gebruik Ry als lusteller (0..Rx) en schuif Rout telkens 1 bit naar rechts
+        LDI Ry, 0
+    _g2d_get_loop:
+        TSTE Ry, Rx
+        JMPT _g2d_get_mask
+        SHIFTR Rout, 1
+        INC Ry
+        JMP _g2d_get_loop
+
+    _g2d_get_mask:
+        ANDI Rout, 1
+
+        ; 3. Herstel originele registerwaarden
+        LDM Rx, _g2d_get_save_rx
+        LDM Ry, _g2d_get_save_ry
+        LDM I, _g2d_get_save_i
+    }
+}
+
+; ####### grid2d_flip
+DECLARE grid2d_flip {
+    PRIVATE _g2d_flip 1
+    PRIVATE _g2d_flip_save_i 1
+    PRIVATE _g2d_flip_save_rx 1
+    PRIVATE _g2d_flip_save_ry 1
+    PRIVATE _g2d_flip_mask 1
+}
+
+MACRO grid2d_flip(grid_arr, Rx, Ry) {
+    ATOMIC [_g2d_flip] {
+        STO I, _g2d_flip_save_i
+        STO Rx, _g2d_flip_save_rx
+        STO Ry, _g2d_flip_save_ry
+
+        ; 1. Bouw masker (1 << Rx) in [_g2d_flip_mask] met Ry als teller (0..Rx)
+        LDI I, 1
+        STO I, _g2d_flip_mask
+        LDI Ry, 0
+    _g2d_flip_shift_loop:
+        TSTE Ry, Rx
+        JMPT _g2d_flip_load_row
+        LDM I, _g2d_flip_mask
+        SHIFTL I, 1
+        STO I, _g2d_flip_mask
+        INC Ry
+        JMP _g2d_flip_shift_loop
+
+    _g2d_flip_load_row:
+        ; 2. Laad rijwoord op index Ry uit grid_arr in Rx (originele Rx staat veilig in _g2d_flip_save_rx)
+        LDM I, _g2d_flip_save_ry
+        LDX Rx, grid_arr
+
+        ; 3. Flip het bit met XOR tegen het masker in Ry
+        LDM Ry, _g2d_flip_mask
+        XOR Rx, Ry
+
+        ; 4. Schrijf het bijgewerkte rijwoord terug op index Ry
+        LDM I, _g2d_flip_save_ry
+        STX Rx, grid_arr
+
+        ; 5. Herstel originele registerwaarden
+        LDM Rx, _g2d_flip_save_rx
+        LDM Ry, _g2d_flip_save_ry
+        LDM I, _g2d_flip_save_i
     }
 }
