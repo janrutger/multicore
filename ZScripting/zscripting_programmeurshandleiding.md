@@ -20,7 +20,7 @@ Welkom bij de officiële programmeurshandleiding voor **ZScripting**, de program
 
 ## 1. Architectuur & Registers
 
-De STERN-Z32 beschikt over **10 hardware-registers** (32-bit). Register `I` vervult een speciale rol bij geïndexeerde geheugentoegang en bepaalde high-level statements.
+De STERN-Z32 beschikt over **10 hardware-registers**. Register `I` vervult een speciale rol bij geïndexeerde geheugentoegang en bepaalde high-level statements.
 
 | Register | ID | Functie & Bijzonderheden |
 | :--- | :---: | :--- |

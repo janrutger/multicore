@@ -159,7 +159,8 @@ MICROCODE_ROM = {
     'xor_vw': ['valid_v', 'valid_w', 'xor_vw',   'setResult'],
 
     'shftl':  ['valid_v', 'mv_tw',   'shftl_vw', 'setResult'],
-    'shftr':  ['valid_v', 'abs_v',   'mv_tw',    'shftr_vw',   'setResult'],
+    # 'shftr':  ['valid_v', 'abs_v',   'mv_tw',    'shftr_vw',   'setResult'],
+    'shftr': ['valid_v', 'abs_v', 'mv_tw', 'shftr_vw', 'sign_vxor', 'setResult'],
     'rol32':  ['valid_v', 'mv_tw',   'rol32_vw', 'setResult'],
 
     'addi':   ['valid_v', 'mv_tw', 'add', 'setResult'],
