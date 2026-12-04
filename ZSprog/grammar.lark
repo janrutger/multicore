@@ -1,0 +1,59 @@
+start: nl? program nl?
+
+program: map_block nl cpu0_block (nl (context_block | remote_block))*
+
+map_block: "MAP" "{" nl ((use_stmt | memory_block) nl)* "}"
+memory_block: "MEMORY" "{" nl (memory_entry nl)* "}"
+memory_entry: IDENTIFIER NUMBER
+
+use_stmt: "USE" IDENTIFIER ("," IDENTIFIER)*
+
+
+cpu0_block: "CPU0" "{" nl (declare_block nl)? (stmt nl)* "}"
+context_block: "CONTEXT" IDENTIFIER "(" params? ")" "{" nl (declare_block nl)? (stmt nl)* "}"
+remote_block: "REMOTE" IDENTIFIER "{" nl (declare_block nl)? (stmt nl)* "}"
+
+declare_block: "DECLARE" "{" nl (decl_item nl)* "}"
+
+?decl_item: struct_def
+          | var_decl
+
+struct_def: "STRUCT" IDENTIFIER "{" nl (struct_field nl)* "}"
+struct_field: IDENTIFIER "(" expr ")"
+
+var_decl: IDENTIFIER "(" expr ("[" expr "]")? ")"
+
+?expr: NUMBER
+     | IDENTIFIER
+
+
+?math_expr: math_expr "+" term   -> add
+          | math_expr "-" term   -> sub
+          | term
+
+?term: NUMBER
+     | IDENTIFIER
+     | "(" math_expr ")"
+     
+
+?stmt: assign_stmt
+     | poke_stmt
+
+assign_stmt: IDENTIFIER "=" math_expr
+poke_stmt: "POKE" "(" math_expr "," math_expr ")"
+
+
+
+nl: _NL+
+params: IDENTIFIER ("," IDENTIFIER)*
+
+IDENTIFIER: /[a-zA-Z_][a-zA-Z0-9_]*/
+NUMBER: /\d+/
+STRING: /"[^"]*"/
+
+_NL: /\r?\n/
+COMMENT: /#[^\n]*/
+WS_INLINE: /[ \t]+/
+
+%ignore WS_INLINE
+%ignore COMMENT

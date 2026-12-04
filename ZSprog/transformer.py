@@ -1,0 +1,176 @@
+from dataclasses import dataclass, field
+from lark import Transformer, Discard
+
+
+@dataclass
+class MemoryEntry:
+    section: str
+    size: int
+
+
+@dataclass
+class MapConfig:
+    uses: list[list[str]] = field(default_factory=list)
+    memory: list[MemoryEntry] = field(default_factory=list)
+
+
+@dataclass
+class StructField:
+    name: str
+    expr: str | int
+
+
+@dataclass
+class StructDef:
+    name: str
+    fields: list[StructField] = field(default_factory=list)
+
+
+@dataclass
+class VarDecl:
+    name: str
+    target: str | int
+    array_size: str | int | None = None
+
+
+@dataclass
+class Poke:
+    address: object
+    value: object
+
+
+@dataclass
+class BinOp:
+    op: str
+    left: object
+    right: object
+
+
+@dataclass
+class Assign:
+    target: str
+    value: object
+
+
+@dataclass
+class DeclareBlock:
+    structs: list[StructDef] = field(default_factory=list)
+    vars: list[VarDecl] = field(default_factory=list)
+
+
+@dataclass
+class Block:
+    kind: str  # "CPU0", "CONTEXT", "REMOTE"
+    name: str | None
+    params: list[str]
+    declare: DeclareBlock | None
+    stmts: list[object] = field(default_factory=list)
+
+
+@dataclass
+class Program:
+    map_config: MapConfig
+    blocks: list[Block] = field(default_factory=list)
+
+
+class SternTransformer(Transformer):
+    def nl(self, _items):
+        return Discard
+
+    def NUMBER(self, tok):
+        return int(tok)
+
+    def IDENTIFIER(self, tok):
+        return str(tok)
+
+    def params(self, items):
+        return list(items)
+
+    def memory_entry(self, items):
+        section, size = items
+        return MemoryEntry(section=section, size=size)
+
+    def memory_block(self, items):
+        return list(items)
+
+    def use_stmt(self, items):
+        return list(items)
+
+    def map_block(self, items):
+        cfg = MapConfig()
+        for item in items:
+            if isinstance(item, list) and all(isinstance(x, MemoryEntry) for x in item):
+                cfg.memory.extend(item)
+            elif isinstance(item, list) and all(isinstance(x, str) for x in item):
+                cfg.uses.append(item)
+        return cfg
+
+    def struct_field(self, items):
+        name, expr = items
+        return StructField(name=name, expr=expr)
+
+    def struct_def(self, items):
+        name, *fields = items
+        return StructDef(name=name, fields=fields)
+
+    def var_decl(self, items):
+        name = items[0]
+        target = items[1]
+        array_size = items[2] if len(items) > 2 else None
+        return VarDecl(name=name, target=target, array_size=array_size)
+
+    def poke_stmt(self, items):
+        return Poke(address=items[0], value=items[1])
+
+    def add(self, items):
+        return BinOp("+", items[0], items[1])
+
+    def sub(self, items):
+        return BinOp("-", items[0], items[1])
+
+    def assign_stmt(self, items):
+        return Assign(target=items[0], value=items[1])
+
+    def declare_block(self, items):
+        block = DeclareBlock()
+        for item in items:
+            if isinstance(item, StructDef):
+                block.structs.append(item)
+            elif isinstance(item, VarDecl):
+                block.vars.append(item)
+        return block
+
+    def _extract_block_parts(self, items):
+        params_list: list[str] = []
+        declare: DeclareBlock | None = None
+        stmts: list[object] = []
+        for item in items:
+            if isinstance(item, list) and all(isinstance(x, str) for x in item):
+                params_list = item
+            elif isinstance(item, DeclareBlock):
+                declare = item
+            elif isinstance(item, (Assign, Poke)):
+                stmts.append(item)
+        return params_list, declare, stmts
+
+    def cpu0_block(self, items):
+        _, declare, stmts = self._extract_block_parts(items)
+        return Block(kind="CPU0", name=None, params=[], declare=declare, stmts=stmts)
+
+    def context_block(self, items):
+        name = items[0]
+        params_list, declare, stmts = self._extract_block_parts(items[1:])
+        return Block(kind="CONTEXT", name=name, params=params_list, declare=declare, stmts=stmts)
+
+    def remote_block(self, items):
+        name = items[0]
+        _, declare, stmts = self._extract_block_parts(items[1:])
+        return Block(kind="REMOTE", name=name, params=[], declare=declare, stmts=stmts)
+
+    def program(self, items):
+        map_cfg = items[0]
+        blocks = items[1:]
+        return Program(map_config=map_cfg, blocks=blocks)
+
+    def start(self, items):
+        return items[0]

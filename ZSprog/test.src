@@ -1,0 +1,54 @@
+MAP {
+    USE std_io
+    
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+
+    USE math, sync
+
+    
+
+}
+
+
+CPU0 {
+    DECLARE {
+        a(40)
+        b(2)
+        result(0)
+    }
+
+    result = a + b
+    POKE(1024, result)
+}
+
+CONTEXT werk_a(invoer) {
+    DECLARE {
+        # declaraties voor context werk_a
+    }
+    # code voor werk_a
+}
+
+CONTEXT werk_b(invoer) {
+    DECLARE {
+        # declaraties voor context werk_b
+    }
+    # code voor werk_b
+}
+
+REMOTE remote_worker_1 {
+    DECLARE {
+        # declaraties voor remote_worker_1
+    }
+    # mainloop op een remote CPU
+}
+
+REMOTE remote_monitor_2 {
+    DECLARE {
+        # declaraties voor remote_monitor_2
+    }
+    # andere mainloop op een remote CPU
+}
