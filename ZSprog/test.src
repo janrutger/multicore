@@ -9,8 +9,6 @@ MAP {
 
     USE math, sync
 
-    
-
 }
 
 
@@ -19,11 +17,21 @@ CPU0 {
         a(40)
         b(2)
         result(0)
+        ptr(0)
+
+        vlag[1]
+        heapbase[128]
     }
 
+    HEAP(heapbase, 128)
     result = a + b
-    POKE(1024, result)
+    ptr = ALLOC(8)
+    ptr[2] = result
+    result = ptr[2]
+    POKE(vlag, result)
+    FREE(ptr)
 }
+
 
 CONTEXT werk_a(invoer) {
     DECLARE {

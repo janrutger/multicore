@@ -29,13 +29,42 @@ class StructDef:
 @dataclass
 class VarDecl:
     name: str
-    target: str | int
+    target: str | int | None
     array_size: str | int | None = None
 
 
 @dataclass
 class Poke:
     address: object
+    value: object
+
+
+@dataclass
+class HeapInit:
+    base: object
+    size: object
+
+
+@dataclass
+class Alloc:
+    size: object
+
+
+@dataclass
+class Free:
+    ptr: object
+
+
+@dataclass
+class IndexRead:
+    base: str
+    index: object
+
+
+@dataclass
+class IndexAssign:
+    target: str
+    index: object
     value: object
 
 
@@ -113,14 +142,32 @@ class SternTransformer(Transformer):
         name, *fields = items
         return StructDef(name=name, fields=fields)
 
-    def var_decl(self, items):
+    def scalar_decl(self, items):
         name = items[0]
         target = items[1]
         array_size = items[2] if len(items) > 2 else None
         return VarDecl(name=name, target=target, array_size=array_size)
 
+    def block_decl(self, items):
+        return VarDecl(name=items[0], target=None, array_size=items[1])
+
     def poke_stmt(self, items):
         return Poke(address=items[0], value=items[1])
+
+    def heap_stmt(self, items):
+        return HeapInit(base=items[0], size=items[1])
+
+    def alloc_expr(self, items):
+        return Alloc(size=items[0])
+
+    def free_stmt(self, items):
+        return Free(ptr=items[0])
+
+    def index_read(self, items):
+        return IndexRead(base=items[0], index=items[1])
+
+    def index_assign(self, items):
+        return IndexAssign(target=items[0], index=items[1], value=items[2])
 
     def add(self, items):
         return BinOp("+", items[0], items[1])
@@ -149,7 +196,7 @@ class SternTransformer(Transformer):
                 params_list = item
             elif isinstance(item, DeclareBlock):
                 declare = item
-            elif isinstance(item, (Assign, Poke)):
+            elif isinstance(item, (Assign, IndexAssign, Poke, Free, HeapInit)):
                 stmts.append(item)
         return params_list, declare, stmts
 

@@ -21,7 +21,8 @@ declare_block: "DECLARE" "{" nl (decl_item nl)* "}"
 struct_def: "STRUCT" IDENTIFIER "{" nl (struct_field nl)* "}"
 struct_field: IDENTIFIER "(" expr ")"
 
-var_decl: IDENTIFIER "(" expr ("[" expr "]")? ")"
+var_decl: IDENTIFIER "(" expr ("[" expr "]")? ")"   -> scalar_decl
+        | IDENTIFIER "[" expr "]"                    -> block_decl
 
 ?expr: NUMBER
      | IDENTIFIER
@@ -32,14 +33,24 @@ var_decl: IDENTIFIER "(" expr ("[" expr "]")? ")"
           | term
 
 ?term: NUMBER
+     | IDENTIFIER "[" math_expr "]" -> index_read
      | IDENTIFIER
+     | alloc_expr
      | "(" math_expr ")"
-     
 
-?stmt: assign_stmt
+alloc_expr: "ALLOC" "(" math_expr ")"
+
+
+?stmt: index_assign
+     | assign_stmt
      | poke_stmt
+     | free_stmt
+     | heap_stmt
 
+heap_stmt: "HEAP" "(" math_expr "," math_expr ")"
+free_stmt: "FREE" "(" math_expr ")"
 assign_stmt: IDENTIFIER "=" math_expr
+index_assign: IDENTIFIER "[" math_expr "]" "=" math_expr
 poke_stmt: "POKE" "(" math_expr "," math_expr ")"
 
 
