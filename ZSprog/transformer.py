@@ -39,10 +39,12 @@ class Poke:
     address: object
     value: object
 
+
 @dataclass
 class ContextCall:
     name: str
     arg: str
+
 
 @dataclass
 class HeapInit:
@@ -84,6 +86,7 @@ class BinOp:
 class Assign:
     target: str
     value: object
+
 
 @dataclass
 class Cond:
@@ -134,6 +137,7 @@ class MatchStmt:
     target_expr: object
     arms: list[object]
 
+
 @dataclass
 class AtomicBlock:
     target: str
@@ -144,6 +148,23 @@ class AtomicBlock:
 class DeclareBlock:
     structs: list[StructDef] = field(default_factory=list)
     vars: list[VarDecl] = field(default_factory=list)
+
+
+@dataclass
+class KeyRead:
+    pass
+
+
+@dataclass
+class PrtcStmt:
+    char_expr: object
+
+
+@dataclass
+class PlotStmt:
+    x_expr: object
+    y_expr: object
+    color_expr: object
 
 
 @dataclass
@@ -306,6 +327,15 @@ class SternTransformer(Transformer):
     def assign_stmt(self, items):
         return Assign(target=items[0], value=items[1])
 
+    def key_read(self, _items):
+        return KeyRead()
+
+    def prtc_stmt(self, items):
+        return PrtcStmt(char_expr=items[0])
+
+    def plot_stmt(self, items):
+        return PlotStmt(x_expr=items[0], y_expr=items[1], color_expr=items[2])
+
     def declare_block(self, items):
         block = DeclareBlock()
         for item in items:
@@ -324,7 +354,24 @@ class SternTransformer(Transformer):
                 params_list = item
             elif isinstance(item, DeclareBlock):
                 declare = item
-            elif isinstance(item, (Assign, IndexAssign, Poke, Free, HeapInit, ContextCall, AtomicBlock, IfStmt, RepeatTimes, RepeatUntil, MatchStmt)):
+            elif isinstance(
+                item,
+                (
+                    Assign,
+                    IndexAssign,
+                    Poke,
+                    Free,
+                    HeapInit,
+                    ContextCall,
+                    AtomicBlock,
+                    PrtcStmt,
+                    PlotStmt,
+                    IfStmt,
+                    RepeatTimes,
+                    RepeatUntil,
+                    MatchStmt,
+                ),
+            ):
                 stmts.append(item)
         return params_list, declare, stmts
 

@@ -21,9 +21,13 @@ from transformer import (
     MatchValueArm,
     MatchCondArm,
     MatchDefaultArm,
+    KeyRead,
+    PrtcStmt,
+    PlotStmt,
 )
 from assemblerV3 import assemble
 from std_mem import StdMemEmitter, PrivateSlotEmitter
+from std_io import StdIoEmitter
 
 ALL_REGS = ("I", "A", "B", "C", "K", "L", "M", "X", "Y", "Z")
 SLOT_BASE_REG = "X"
@@ -261,6 +265,7 @@ def _emit_compute_index_addr_in_i(
     use_slot_rel: bool,
     lines: list[str],
     live_regs: set[str] | None = None,
+    io: StdIoEmitter | None = None,
 ) -> None:
     entry = symbols.get(base_name)
     if entry.kind in ("block", "pointer"):
@@ -285,7 +290,7 @@ def _emit_compute_index_addr_in_i(
         lines.append(f"LDI {offset_reg} {entry.payload_offset}")
         lines.append(f"ADD I {offset_reg}")
 
-    need_save_i = isinstance(index_expr, (BinOp, IndexRead, Alloc))
+    need_save_i = isinstance(index_expr, (BinOp, IndexRead, Alloc, KeyRead))
     saved_i_slot: int | None = None
     if need_save_i:
         saved_i_slot = temps.acquire()
@@ -304,6 +309,7 @@ def _emit_compute_index_addr_in_i(
         temps=temps,
         use_slot_rel=use_slot_rel,
         lines=lines,
+        io=io,
     )
 
     if saved_i_slot is not None:
@@ -322,6 +328,7 @@ def _emit_load_into_reg(
     use_slot_rel: bool,
     lines: list[str],
     live_regs: set[str] | None = None,
+    io: StdIoEmitter | None = None,
 ) -> None:
     active_live = {SLOT_BASE_REG, reg} | (live_regs or set())
 
@@ -349,8 +356,13 @@ def _emit_load_into_reg(
             use_slot_rel,
             lines,
             live_regs=active_live | {size_target},
+            io=io,
         )
         heap.emit_alloc(size_reg=size_target, out_reg=reg, lines=lines)
+    elif isinstance(operand, KeyRead):
+        if io is None:
+            raise RuntimeError("KEY is alleen beschikbaar op CPU0 met een actieve IO-emitter")
+        io.emit_key(out_reg=reg, lines=lines)
     elif isinstance(operand, IndexRead):
         _emit_compute_index_addr_in_i(
             base_name=operand.base,
@@ -361,6 +373,7 @@ def _emit_load_into_reg(
             use_slot_rel=use_slot_rel,
             lines=lines,
             live_regs=active_live,
+            io=io,
         )
         lines.append(f"LDX {reg} 0")
     else:
@@ -377,12 +390,21 @@ def _emit_eval_expr(
     use_slot_rel: bool,
     lines: list[str],
     live_regs: set[str] | None = None,
+    io: StdIoEmitter | None = None,
 ) -> None:
     active_live = {SLOT_BASE_REG} | (live_regs or set())
 
-    if isinstance(expr, (int, str, Alloc, IndexRead)):
+    if isinstance(expr, (int, str, Alloc, IndexRead, KeyRead)):
         _emit_load_into_reg(
-            expr, target_reg, symbols, heap, temps, use_slot_rel, lines, live_regs=active_live
+            expr,
+            target_reg,
+            symbols,
+            heap,
+            temps,
+            use_slot_rel,
+            lines,
+            live_regs=active_live,
+            io=io,
         )
         return
 
@@ -397,6 +419,7 @@ def _emit_eval_expr(
             use_slot_rel,
             lines,
             live_regs=active_live,
+            io=io,
         )
         tmp_left = temps.acquire()
         _emit_store_temp(tmp_left, target_reg, use_slot_rel, lines)
@@ -414,6 +437,7 @@ def _emit_eval_expr(
             use_slot_rel,
             lines,
             live_regs=rhs_live | {rhs_reg},
+            io=io,
         )
 
         _emit_load_temp(tmp_left, target_reg, use_slot_rel, lines)
@@ -435,6 +459,7 @@ def _emit_eval_expr(
 
     raise ValueError(f"Expressietype wordt nog niet ondersteund: {expr!r}")
 
+
 def _emit_sub_stmts(
     stmts: list[object],
     parent_block: Block,
@@ -447,6 +472,7 @@ def _emit_sub_stmts(
     context_names: set[str],
     lines: list[str],
     context_param_specs: dict[str, list[tuple[str, int]]] | None = None,
+    io: StdIoEmitter | None = None,
 ) -> StdMemEmitter | None:
     sub_block = Block(
         kind=parent_block.kind,
@@ -466,6 +492,7 @@ def _emit_sub_stmts(
         context_names=context_names,
         lines=lines,
         context_param_specs=context_param_specs,
+        io=io,
     )
 
 
@@ -491,6 +518,7 @@ def _emit_cond_test(
     temps: TempAllocator,
     use_slot_rel: bool,
     lines: list[str],
+    io: StdIoEmitter | None = None,
 ) -> None:
     lhs_reg = "A"
     _emit_eval_expr(
@@ -503,6 +531,7 @@ def _emit_cond_test(
         use_slot_rel=use_slot_rel,
         lines=lines,
         live_regs={SLOT_BASE_REG},
+        io=io,
     )
     tmp_lhs = temps.acquire()
     _emit_store_temp(tmp_lhs, lhs_reg, use_slot_rel, lines)
@@ -518,6 +547,7 @@ def _emit_cond_test(
         use_slot_rel=use_slot_rel,
         lines=lines,
         live_regs={SLOT_BASE_REG},
+        io=io,
     )
 
     _emit_load_temp(tmp_lhs, lhs_reg, use_slot_rel, lines)
@@ -536,6 +566,7 @@ def _emit_block_body(
     context_names: set[str],
     lines: list[str],
     context_param_specs: dict[str, list[tuple[str, int]]] | None = None,
+    io: StdIoEmitter | None = None,
 ) -> StdMemEmitter | None:
     for stmt in block.stmts:
         if isinstance(stmt, HeapInit):
@@ -544,7 +575,6 @@ def _emit_block_body(
                 assert base_entry.addr is not None
                 heap_base = base_entry.addr
                 reserved_size = base_entry.size
-            
             elif isinstance(stmt.base, int):
                 heap_base = stmt.base
                 reserved_size = None
@@ -567,6 +597,85 @@ def _emit_block_body(
             heap = StdMemEmitter(heap_base=heap_base, heap_size=stmt.size)
             heap.emit_init(lines)
 
+        elif isinstance(stmt, PrtcStmt):
+            if io is None:
+                raise RuntimeError("PRTC is alleen beschikbaar op CPU0")
+            io.ensure_cpu0(block.kind)
+            _emit_eval_expr(
+                stmt.char_expr,
+                target_reg="A",
+                scratch_reg="B",
+                symbols=symbols,
+                heap=heap,
+                temps=temps,
+                use_slot_rel=use_slot_rel,
+                lines=lines,
+                live_regs={SLOT_BASE_REG},
+                io=io,
+            )
+            io.emit_prtc(char_reg="A", lines=lines, blocked={SLOT_BASE_REG})
+
+        elif isinstance(stmt, PlotStmt):
+            if io is None:
+                raise RuntimeError("PLOT is alleen beschikbaar op CPU0")
+            io.ensure_cpu0(block.kind)
+
+            _emit_eval_expr(
+                stmt.x_expr,
+                target_reg="A",
+                scratch_reg="B",
+                symbols=symbols,
+                heap=heap,
+                temps=temps,
+                use_slot_rel=use_slot_rel,
+                lines=lines,
+                live_regs={SLOT_BASE_REG},
+                io=io,
+            )
+            x_slot = temps.acquire()
+            _emit_store_temp(x_slot, "A", use_slot_rel, lines)
+
+            _emit_eval_expr(
+                stmt.y_expr,
+                target_reg="A",
+                scratch_reg="B",
+                symbols=symbols,
+                heap=heap,
+                temps=temps,
+                use_slot_rel=use_slot_rel,
+                lines=lines,
+                live_regs={SLOT_BASE_REG},
+                io=io,
+            )
+            y_slot = temps.acquire()
+            _emit_store_temp(y_slot, "A", use_slot_rel, lines)
+
+            _emit_eval_expr(
+                stmt.color_expr,
+                target_reg="C",
+                scratch_reg="B",
+                symbols=symbols,
+                heap=heap,
+                temps=temps,
+                use_slot_rel=use_slot_rel,
+                lines=lines,
+                live_regs={SLOT_BASE_REG},
+                io=io,
+            )
+
+            _emit_load_temp(x_slot, "A", use_slot_rel, lines)
+            _emit_load_temp(y_slot, "B", use_slot_rel, lines)
+            temps.release(y_slot)
+            temps.release(x_slot)
+
+            io.emit_plot(
+                x_reg="A",
+                y_reg="B",
+                color_reg="C",
+                lines=lines,
+                blocked={SLOT_BASE_REG},
+            )
+
         elif isinstance(stmt, IndexAssign):
             _emit_compute_index_addr_in_i(
                 base_name=stmt.target,
@@ -577,6 +686,7 @@ def _emit_block_body(
                 use_slot_rel=use_slot_rel,
                 live_regs={SLOT_BASE_REG},
                 lines=lines,
+                io=io,
             )
             _emit_save_reg(src_reg="I", save_reg="Y", forbidden={SLOT_BASE_REG}, lines=lines)
             _emit_eval_expr(
@@ -589,6 +699,7 @@ def _emit_block_body(
                 use_slot_rel=use_slot_rel,
                 live_regs={SLOT_BASE_REG, "I", "Y"},
                 lines=lines,
+                io=io,
             )
             _emit_restore_reg(dst_reg="I", save_reg="Y", lines=lines)
             lines.append("STX A 0")
@@ -602,7 +713,7 @@ def _emit_block_body(
                 src_entry = symbols.get(stmt.value)
                 target_entry.kind = src_entry.kind
                 target_entry.payload_offset = src_entry.payload_offset
-            elif isinstance(stmt.value, int):
+            elif isinstance(stmt.value, (int, KeyRead)):
                 target_entry.kind = "scalar"
                 target_entry.payload_offset = 0
 
@@ -615,6 +726,7 @@ def _emit_block_body(
                 temps=temps,
                 use_slot_rel=use_slot_rel,
                 lines=lines,
+                io=io,
             )
             if target_entry.segment == "PRIVATE" and target_entry.slot_offset is not None:
                 _emit_store_slot_var(target_entry, "A", lines)
@@ -659,7 +771,7 @@ def _emit_block_body(
             false_target = else_label if stmt.else_body else end_label
 
             _emit_cond_test(
-                stmt.cond, symbols, heap, temps, use_slot_rel, lines
+                stmt.cond, symbols, heap, temps, use_slot_rel, lines, io=io
             )
             lines.append(f"JMPF {false_target}")
 
@@ -675,6 +787,7 @@ def _emit_block_body(
                 context_names,
                 lines,
                 context_param_specs,
+                io=io,
             )
 
             if stmt.else_body:
@@ -692,6 +805,7 @@ def _emit_block_body(
                     context_names,
                     lines,
                     context_param_specs,
+                    io=io,
                 )
 
             lines.append(f"{end_label}:")
@@ -711,6 +825,7 @@ def _emit_block_body(
                 use_slot_rel=use_slot_rel,
                 lines=lines,
                 live_regs={SLOT_BASE_REG},
+                io=io,
             )
             cnt_slot = temps.acquire()
             _emit_store_temp(cnt_slot, "A", use_slot_rel, lines)
@@ -732,6 +847,7 @@ def _emit_block_body(
                 context_names,
                 lines,
                 context_param_specs,
+                io=io,
             )
 
             _emit_load_temp(cnt_slot, "A", use_slot_rel, lines)
@@ -758,10 +874,11 @@ def _emit_block_body(
                 context_names,
                 lines,
                 context_param_specs,
+                io=io,
             )
 
             _emit_cond_test(
-                stmt.cond, symbols, heap, temps, use_slot_rel, lines
+                stmt.cond, symbols, heap, temps, use_slot_rel, lines, io=io
             )
             lines.append(f"JMPF {start_label}")
 
@@ -779,6 +896,7 @@ def _emit_block_body(
                 use_slot_rel=use_slot_rel,
                 lines=lines,
                 live_regs={SLOT_BASE_REG},
+                io=io,
             )
             val_slot = temps.acquire()
             _emit_store_temp(val_slot, "A", use_slot_rel, lines)
@@ -800,6 +918,7 @@ def _emit_block_body(
                         use_slot_rel=use_slot_rel,
                         lines=lines,
                         live_regs={SLOT_BASE_REG, "A"},
+                        io=io,
                     )
                     lines.append("TSTE A B")
                     lines.append(f"JMPF {skip_label}")
@@ -815,6 +934,7 @@ def _emit_block_body(
                         context_names,
                         lines,
                         context_param_specs,
+                        io=io,
                     )
                     lines.append(f"JMP {end_label}")
                     lines.append(f"{skip_label}:")
@@ -832,6 +952,7 @@ def _emit_block_body(
                         use_slot_rel=use_slot_rel,
                         lines=lines,
                         live_regs={SLOT_BASE_REG, "A"},
+                        io=io,
                     )
                     _emit_compare_regs(arm.op, "A", "B", lines)
                     lines.append(f"JMPF {skip_label}")
@@ -847,6 +968,7 @@ def _emit_block_body(
                         context_names,
                         lines,
                         context_param_specs,
+                        io=io,
                     )
                     lines.append(f"{skip_label}:")
 
@@ -864,6 +986,7 @@ def _emit_block_body(
                         context_names,
                         lines,
                         context_param_specs,
+                        io=io,
                     )
 
             temps.release(val_slot)
@@ -890,6 +1013,7 @@ def _emit_block_body(
                 temps=temps,
                 use_slot_rel=use_slot_rel,
                 lines=lines,
+                io=io,
             )
             lines.append(f"STO A {poke_addr}")
 
@@ -905,6 +1029,7 @@ def _emit_block_body(
                 temps=temps,
                 use_slot_rel=use_slot_rel,
                 lines=lines,
+                io=io,
             )
             heap.emit_free(ptr_reg="B", lines=lines)
 
@@ -951,6 +1076,7 @@ def _emit_block_body(
                 context_names=context_names,
                 lines=lines,
                 context_param_specs=context_param_specs,
+                io=io,
             )
 
             lines.append(f"{unlock_label}:")
@@ -1064,6 +1190,7 @@ def _emit_context_block(
         use_slot_rel=True,
         context_names=set(),
         lines=lines,
+        io=None,
     )
 
     # Haal slot_nr op uit slot_base + 1, geef slot vrij en sluit context af
@@ -1085,6 +1212,7 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
 
     symbols = SymbolTable()
     heap: StdMemEmitter | None = None
+    io = StdIoEmitter(slot_base_reg=SLOT_BASE_REG)
     next_shared_addr = shared_start
     lines: list[str] = ["; --- SternZ32 codegen ---"]
 
@@ -1161,6 +1289,7 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
         use_slot_rel=False,
         lines=lines,
         context_param_specs=context_param_specs,
+        io=io,
     )
 
     sync_label = f"_allsync_{len(lines)}"

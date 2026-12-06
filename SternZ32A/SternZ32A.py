@@ -51,7 +51,7 @@ class SternZ32Mainboard:
         self.show_log = False
 
         # 4. Soldeer de IOController op het mainboard en koppel aan Master CPU 0
-        self.io_controller = IOController(self.root, tekst=False, kbd=False, xyplot=True)
+        self.io_controller = IOController(self.root, tekst=True, kbd=True, xyplot=True)
         self.cpus[0].IO(self.io_controller)
 
         # 5. Koppel het Frontpanel (toont Edsgar-cores van Master CPU 0)
