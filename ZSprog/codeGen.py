@@ -12,7 +12,7 @@ from transformer import (
     Free,
     HeapInit,
     ContextCall,
-    AtomicBlock
+    AtomicBlock,
 )
 from assemblerV3 import assemble
 from std_mem import StdMemEmitter, PrivateSlotEmitter
@@ -159,10 +159,12 @@ def _build_slot_layout(program: Program, priv_start: int, priv_end: int) -> Slot
 
     return layout
 
+
 def _emit_save_reg(src_reg: str, save_reg: str, forbidden: set[str], lines: list[str]) -> None:
     if save_reg == SLOT_BASE_REG or save_reg in forbidden or save_reg == src_reg:
         raise ValueError(f"Ongeldig save_reg '{save_reg}' voor '{src_reg}'")
     lines.append(f"LD {save_reg} {src_reg}")
+
 
 def _emit_restore_reg(dst_reg: str, save_reg: str, lines: list[str]) -> None:
     lines.append(f"LD {dst_reg} {save_reg}")
@@ -175,6 +177,7 @@ def _emit_init_all_registers(lines: list[str], exclude: set[str] | None = None) 
     for reg in ALL_REGS:
         if reg not in skipped:
             lines.append(f"LDI {reg} 0")
+
 
 def _pick_distinct_reg(
     preferred: str,
@@ -198,6 +201,7 @@ def _emit_set_i_to_slot_base(lines: list[str]) -> None:
     """
     lines.append("LDI I 0")
     lines.append(f"ADD I {SLOT_BASE_REG}")
+
 
 def _emit_load_slot_var(entry: VarEntry, reg: str, lines: list[str]) -> None:
     assert entry.slot_offset is not None
@@ -226,6 +230,7 @@ def _emit_store_temp(temp_slot: int, reg: str, use_slot_rel: bool, lines: list[s
     else:
         lines.append(f"STO {reg} {temp_slot}")
 
+
 def _emit_heap_ptr_into_reg(
     entry: VarEntry,
     out_reg: str,
@@ -238,23 +243,6 @@ def _emit_heap_ptr_into_reg(
         assert entry.addr is not None
         lines.append(f"LDM {out_reg} {entry.addr}")
 
-
-# def _emit_lockp_ptr(entry: VarEntry, ptr_reg: str, uid: int, lines: list[str]) -> None:
-#     """Acquireert het mutex-woord op offset +0 van het heap-object via LOCKP."""
-#     retry_label = f"_lockp_{uid}"
-#     _emit_heap_ptr_into_reg(entry, ptr_reg, lines)
-#     lines.append(f"{retry_label}:")
-#     lines.append(f"LOCKP {ptr_reg}")
-#     lines.append(f"FAIL {retry_label}")
-
-
-# def _emit_unlockp_ptr(entry: VarEntry, ptr_reg: str, uid: int, lines: list[str]) -> None:
-#     """Geeft het mutex-woord op offset +0 van het heap-object vrij via UNLOCKP."""
-#     retry_label = f"_unlockp_{uid}"
-#     _emit_heap_ptr_into_reg(entry, ptr_reg, lines)
-#     lines.append(f"{retry_label}:")
-#     lines.append(f"UNLOCKP {ptr_reg}")
-#     lines.append(f"FAIL {retry_label}")
 
 def _emit_compute_index_addr_in_i(
     base_name: str,
@@ -367,8 +355,6 @@ def _emit_load_into_reg(
             live_regs=active_live,
         )
         lines.append(f"LDX {reg} 0")
-
-    
     else:
         raise ValueError(f"Onbekende of nog niet ondersteunde operand: {operand!r}")
 
@@ -508,6 +494,14 @@ def _emit_block_body(
             if isinstance(stmt.value, Alloc):
                 target_entry.kind = "pointer"
                 target_entry.payload_offset = HEAP_HEADER_SIZE
+            elif isinstance(stmt.value, str):
+                src_entry = symbols.get(stmt.value)
+                target_entry.kind = src_entry.kind
+                target_entry.payload_offset = src_entry.payload_offset
+            elif isinstance(stmt.value, int):
+                target_entry.kind = "scalar"
+                target_entry.payload_offset = 0
+
             _emit_eval_expr(
                 stmt.value,
                 target_reg="A",
@@ -675,16 +669,15 @@ def _emit_context_block(
     ctx_symbols = SymbolTable()
     next_slot_offset = SLOT_BODY_OFFSET
 
-    # Parameter (bijv. invoer) wordt onderwater als lokale pointer-variabele in slot opgenomen
+    # Parameter (bijv. invoer) wordt op basis van aanroep-metadata in slot opgenomen
     param_names = list(ctx.params)
+    specs = param_specs or []
     for idx, p_name in enumerate(param_names):
-        specs = param_specs or []
-        p_kind, p_offset = specs[idx] if idx < len(specs) else ("pointer", 0)
         if next_slot_offset > layout.pool_size - 1:
             raise MemoryError(
                 f"POOL-limiet ({layout.pool_size}) overschreden bij parameter '{p_name}' in CONTEXT '{ctx_name}'"
             )
-        p_kind, p_offset = param_specs[idx] if idx < len(param_specs) else ("pointer", 0)
+        p_kind, p_offset = specs[idx] if idx < len(specs) else ("scalar", 0)
         p_entry = ctx_symbols.declare(
             name=p_name,
             slot_offset=next_slot_offset,
@@ -726,13 +719,12 @@ def _emit_context_block(
                     f"POOL-limiet ({layout.pool_size}) overschreden bij '{v.name}' in CONTEXT '{ctx_name}'"
                 )
 
-            kind = "pointer" if v.name == "ptr" or v.name.endswith("_ptr") else "scalar"
             v_entry = ctx_symbols.declare(
                 name=v.name,
                 slot_offset=next_slot_offset,
                 size=size,
                 segment="PRIVATE",
-                kind=kind,
+                kind="scalar",
             )
             next_slot_offset += size
 
@@ -815,13 +807,12 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
                     f"POOL-limiet ({layout.pool_size}) overschreden bij variabele '{v.name}'"
                 )
 
-            kind = "pointer" if v.name == "ptr" or v.name.endswith("_ptr") else "scalar"
             entry = symbols.declare(
                 name=v.name,
                 addr=next_priv_addr,
                 size=size,
                 segment="PRIVATE",
-                kind=kind,
+                kind="scalar",
             )
             next_priv_addr += size
 
@@ -832,7 +823,7 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
     temps = TempAllocator(start_val=next_priv_addr, end_val=pool_limit_addr)
 
     context_names = {
-      b.name for b in program.blocks if b.kind == "CONTEXT" and b.name is not None
+        b.name for b in program.blocks if b.kind == "CONTEXT" and b.name is not None
     }
 
     context_param_specs: dict[str, list[tuple[str, int]]] = {}
