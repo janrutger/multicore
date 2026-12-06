@@ -2,10 +2,10 @@ start: nl? program nl?
 
 program: map_block nl cpu0_block (nl (context_block | remote_block))*
 
-map_block: "MAP" "{" nl ((use_stmt | memory_block) nl)* "}"
+map_block: "MAP" "{" nl ((use_stmt | memory_block | pool_stmt) nl)* "}"
+pool_stmt: "POOL" NUMBER
 memory_block: "MEMORY" "{" nl (memory_entry nl)* "}"
 memory_entry: IDENTIFIER NUMBER
-
 use_stmt: "USE" IDENTIFIER ("," IDENTIFIER)*
 
 
@@ -46,7 +46,9 @@ alloc_expr: "ALLOC" "(" math_expr ")"
      | poke_stmt
      | free_stmt
      | heap_stmt
+     | context_call
 
+context_call: IDENTIFIER IDENTIFIER
 heap_stmt: "HEAP" "(" math_expr "," math_expr ")"
 free_stmt: "FREE" "(" math_expr ")"
 assign_stmt: IDENTIFIER "=" math_expr

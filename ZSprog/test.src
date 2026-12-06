@@ -1,6 +1,7 @@
 MAP {
     USE std_io
-    
+    POOL 160
+
     MEMORY {
         PROGRAM 1024
         SHARED  1024
@@ -8,55 +9,26 @@ MAP {
     }
 
     USE math, sync
-
 }
-
 
 CPU0 {
     DECLARE {
-        a(40)
-        b(2)
-        result(0)
-        ptr(0)
-
-        vlag[1]
-        heapbase[128]
+        startwaarde(10)
+        vlag[4]
+        a(32)
     }
 
-    HEAP(heapbase, 128)
-    result = a + b
-    ptr = ALLOC(8)
-    ptr[2] = result
-    result = ptr[2]
-    POKE(vlag, result)
-    FREE(ptr)
+    vlag[3] = startwaarde
+    werk_a vlag
 }
 
-
-CONTEXT werk_a(invoer) {
+CONTEXT werk_a(vlag) {
     DECLARE {
-        # declaraties voor context werk_a
+        plus(32)
+        uit(0)
+        a(12)
     }
-    # code voor werk_a
-}
 
-CONTEXT werk_b(invoer) {
-    DECLARE {
-        # declaraties voor context werk_b
-    }
-    # code voor werk_b
-}
-
-REMOTE remote_worker_1 {
-    DECLARE {
-        # declaraties voor remote_worker_1
-    }
-    # mainloop op een remote CPU
-}
-
-REMOTE remote_monitor_2 {
-    DECLARE {
-        # declaraties voor remote_monitor_2
-    }
-    # andere mainloop op een remote CPU
+    uit = vlag[0] + plus
+    vlag[0] = uit
 }

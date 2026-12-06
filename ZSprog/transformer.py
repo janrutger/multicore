@@ -12,6 +12,7 @@ class MemoryEntry:
 class MapConfig:
     uses: list[list[str]] = field(default_factory=list)
     memory: list[MemoryEntry] = field(default_factory=list)
+    pool: int | None = None
 
 
 @dataclass
@@ -38,6 +39,10 @@ class Poke:
     address: object
     value: object
 
+@dataclass
+class ContextCall:
+    name: str
+    arg: str
 
 @dataclass
 class HeapInit:
@@ -125,6 +130,13 @@ class SternTransformer(Transformer):
     def use_stmt(self, items):
         return list(items)
 
+    def pool_stmt(self, items):
+        return ("POOL", items[0])
+
+    def context_call(self, items):
+        name, arg = items
+        return ContextCall(name=str(name), arg=str(arg))
+
     def map_block(self, items):
         cfg = MapConfig()
         for item in items:
@@ -132,6 +144,8 @@ class SternTransformer(Transformer):
                 cfg.memory.extend(item)
             elif isinstance(item, list) and all(isinstance(x, str) for x in item):
                 cfg.uses.append(item)
+            elif isinstance(item, tuple) and item[0] == "POOL":
+                cfg.pool = item[1]
         return cfg
 
     def struct_field(self, items):
@@ -196,7 +210,7 @@ class SternTransformer(Transformer):
                 params_list = item
             elif isinstance(item, DeclareBlock):
                 declare = item
-            elif isinstance(item, (Assign, IndexAssign, Poke, Free, HeapInit)):
+            elif isinstance(item, (Assign, IndexAssign, Poke, Free, HeapInit, ContextCall)):
                 stmts.append(item)
         return params_list, declare, stmts
 
