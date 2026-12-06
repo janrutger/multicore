@@ -28,9 +28,14 @@ var_decl: IDENTIFIER "(" expr ("[" expr "]")? ")"   -> scalar_decl
      | IDENTIFIER
 
 
-?math_expr: math_expr "+" term   -> add
-          | math_expr "-" term   -> sub
-          | term
+?math_expr: math_expr "+" mul_expr   -> add
+          | math_expr "-" mul_expr   -> sub
+          | mul_expr
+
+?mul_expr: mul_expr "*" term   -> mul
+         | mul_expr "/" term   -> div
+         | mul_expr "%" term   -> mod
+         | term
 
 ?term: NUMBER
      | IDENTIFIER "[" math_expr "]" -> index_read

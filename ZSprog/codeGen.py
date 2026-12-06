@@ -415,6 +415,12 @@ def _emit_eval_expr(
             lines.append(f"ADD {target_reg} {rhs_reg}")
         elif expr.op == "-":
             lines.append(f"SUB {target_reg} {rhs_reg}")
+        elif expr.op == "*":
+            lines.append(f"MUL {target_reg} {rhs_reg}")
+        elif expr.op == "/":
+            lines.append(f"DIV {target_reg} {rhs_reg}")
+        elif expr.op == "%":
+            lines.append(f"MOD {target_reg} {rhs_reg}")
         else:
             raise ValueError(f"Operator '{expr.op}' wordt nog niet ondersteund")
         return

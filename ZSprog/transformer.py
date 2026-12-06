@@ -203,6 +203,15 @@ class SternTransformer(Transformer):
     def sub(self, items):
         return BinOp("-", items[0], items[1])
 
+    def mul(self, items):
+        return BinOp("*", items[0], items[1])
+
+    def div(self, items):
+        return BinOp("/", items[0], items[1])
+
+    def mod(self, items):
+        return BinOp("%", items[0], items[1])
+
     def assign_stmt(self, items):
         return Assign(target=items[0], value=items[1])
 
