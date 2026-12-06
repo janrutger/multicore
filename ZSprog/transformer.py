@@ -86,6 +86,55 @@ class Assign:
     value: object
 
 @dataclass
+class Cond:
+    op: str  # "==" | ">" | "<"
+    left: object
+    right: object
+
+
+@dataclass
+class IfStmt:
+    cond: Cond
+    then_body: list[object]
+    else_body: list[object] = field(default_factory=list)
+
+
+@dataclass
+class RepeatTimes:
+    count: object
+    body: list[object]
+
+
+@dataclass
+class RepeatUntil:
+    cond: Cond
+    body: list[object]
+
+
+@dataclass
+class MatchValueArm:
+    value_expr: object
+    body: list[object]
+
+
+@dataclass
+class MatchCondArm:
+    op: str  # "<" | ">"
+    rhs_expr: object
+    body: list[object]
+
+
+@dataclass
+class MatchDefaultArm:
+    body: list[object]
+
+
+@dataclass
+class MatchStmt:
+    target_expr: object
+    arms: list[object]
+
+@dataclass
 class AtomicBlock:
     target: str
     body: list[object]
@@ -212,6 +261,48 @@ class SternTransformer(Transformer):
     def mod(self, items):
         return BinOp("%", items[0], items[1])
 
+    def cond_eq(self, items):
+        return Cond("==", items[0], items[1])
+
+    def cond_gt(self, items):
+        return Cond(">", items[0], items[1])
+
+    def cond_lt(self, items):
+        return Cond("<", items[0], items[1])
+
+    def if_stmt(self, items):
+        cond = items[0]
+        then_body = items[1][1]
+        else_body = items[2][1] if len(items) > 2 else []
+        return IfStmt(cond=cond, then_body=then_body, else_body=else_body)
+
+    def then_block(self, items):
+        return ("THEN", list(items))
+
+    def else_block(self, items):
+        return ("ELSE", list(items))
+
+    def repeat_times_stmt(self, items):
+        return RepeatTimes(count=items[0], body=list(items[1:]))
+
+    def repeat_until_stmt(self, items):
+        return RepeatUntil(cond=items[0], body=list(items[1:]))
+
+    def match_lt(self, items):
+        return MatchCondArm(op="<", rhs_expr=items[0], body=list(items[1:]))
+
+    def match_gt(self, items):
+        return MatchCondArm(op=">", rhs_expr=items[0], body=list(items[1:]))
+
+    def match_default_arm(self, items):
+        return MatchDefaultArm(body=list(items))
+
+    def match_value_arm(self, items):
+        return MatchValueArm(value_expr=items[0], body=list(items[1:]))
+
+    def match_stmt(self, items):
+        return MatchStmt(target_expr=items[0], arms=list(items[1:]))
+
     def assign_stmt(self, items):
         return Assign(target=items[0], value=items[1])
 
@@ -233,7 +324,7 @@ class SternTransformer(Transformer):
                 params_list = item
             elif isinstance(item, DeclareBlock):
                 declare = item
-            elif isinstance(item, (Assign, IndexAssign, Poke, Free, HeapInit, ContextCall, AtomicBlock)):
+            elif isinstance(item, (Assign, IndexAssign, Poke, Free, HeapInit, ContextCall, AtomicBlock, IfStmt, RepeatTimes, RepeatUntil, MatchStmt)):
                 stmts.append(item)
         return params_list, declare, stmts
 

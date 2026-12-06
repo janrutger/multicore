@@ -1,0 +1,45 @@
+MAP {
+    USE std_io
+    POOL 160
+
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        res[4]
+        a(10)
+        b(3)
+        c(2)
+    }
+
+    # 10 + 3 * 2 = 16 (prioriteit van * boven +)
+    res[0] = a + b * c
+
+    # (10 + 3) * 2 = 26 (haakjes overschrijven prioriteit)
+    res[1] = (a + b) * c
+
+    # 27 / 4 = 6 (gehele deling)
+    res[2] = 27 / 4
+
+    # 27 % 4 = 3 (modulo)
+    res[3] = 27 % 4
+
+    reken_ctx res
+}
+
+CONTEXT reken_ctx(out_buf) {
+    DECLARE {
+        basis(25)
+        noemer(7)
+        tussen(0)
+    }
+
+    tussen = (basis * 3 + 5) / noemer
+    out_buf[0] = tussen
+    out_buf[1] = (basis * 3 + 5) % noemer
+}

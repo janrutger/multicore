@@ -13,6 +13,14 @@ from transformer import (
     HeapInit,
     ContextCall,
     AtomicBlock,
+    Cond,
+    IfStmt,
+    RepeatTimes,
+    RepeatUntil,
+    MatchStmt,
+    MatchValueArm,
+    MatchCondArm,
+    MatchDefaultArm,
 )
 from assemblerV3 import assemble
 from std_mem import StdMemEmitter, PrivateSlotEmitter
@@ -427,6 +435,95 @@ def _emit_eval_expr(
 
     raise ValueError(f"Expressietype wordt nog niet ondersteund: {expr!r}")
 
+def _emit_sub_stmts(
+    stmts: list[object],
+    parent_block: Block,
+    symbols: SymbolTable,
+    heap: StdMemEmitter | None,
+    temps: TempAllocator,
+    shared_start: int,
+    shared_end: int,
+    use_slot_rel: bool,
+    context_names: set[str],
+    lines: list[str],
+    context_param_specs: dict[str, list[tuple[str, int]]] | None = None,
+) -> StdMemEmitter | None:
+    sub_block = Block(
+        kind=parent_block.kind,
+        name=parent_block.name,
+        params=[],
+        declare=None,
+        stmts=stmts,
+    )
+    return _emit_block_body(
+        block=sub_block,
+        symbols=symbols,
+        heap=heap,
+        temps=temps,
+        shared_start=shared_start,
+        shared_end=shared_end,
+        use_slot_rel=use_slot_rel,
+        context_names=context_names,
+        lines=lines,
+        context_param_specs=context_param_specs,
+    )
+
+
+def _emit_compare_regs(op: str, lhs_reg: str, rhs_reg: str, lines: list[str]) -> None:
+    """
+    Zet de hardware-testvlag voor `lhs <op> rhs` met `TSTE` of `TSTG`.
+    Let op: `<` wordt omgezet naar `rhs > lhs` via `TSTG rhs_reg, lhs_reg`.
+    """
+    if op == "==":
+        lines.append(f"TSTE {lhs_reg} {rhs_reg}")
+    elif op == ">":
+        lines.append(f"TSTG {lhs_reg} {rhs_reg}")
+    elif op == "<":
+        lines.append(f"TSTG {rhs_reg} {lhs_reg}")
+    else:
+        raise ValueError(f"Onbekende vergelijkingsoperator: {op!r}")
+
+
+def _emit_cond_test(
+    cond: Cond,
+    symbols: SymbolTable,
+    heap: StdMemEmitter | None,
+    temps: TempAllocator,
+    use_slot_rel: bool,
+    lines: list[str],
+) -> None:
+    lhs_reg = "A"
+    _emit_eval_expr(
+        cond.left,
+        target_reg=lhs_reg,
+        scratch_reg="B",
+        symbols=symbols,
+        heap=heap,
+        temps=temps,
+        use_slot_rel=use_slot_rel,
+        lines=lines,
+        live_regs={SLOT_BASE_REG},
+    )
+    tmp_lhs = temps.acquire()
+    _emit_store_temp(tmp_lhs, lhs_reg, use_slot_rel, lines)
+
+    rhs_reg = "B"
+    _emit_eval_expr(
+        cond.right,
+        target_reg=rhs_reg,
+        scratch_reg="C",
+        symbols=symbols,
+        heap=heap,
+        temps=temps,
+        use_slot_rel=use_slot_rel,
+        lines=lines,
+        live_regs={SLOT_BASE_REG},
+    )
+
+    _emit_load_temp(tmp_lhs, lhs_reg, use_slot_rel, lines)
+    temps.release(tmp_lhs)
+    _emit_compare_regs(cond.op, lhs_reg, rhs_reg, lines)
+
 
 def _emit_block_body(
     block: Block,
@@ -447,6 +544,7 @@ def _emit_block_body(
                 assert base_entry.addr is not None
                 heap_base = base_entry.addr
                 reserved_size = base_entry.size
+            
             elif isinstance(stmt.base, int):
                 heap_base = stmt.base
                 reserved_size = None
@@ -553,6 +651,223 @@ def _emit_block_body(
             lines.append(f"SUCCES {done_label}")
             lines.append(f"JMP {retry_label}")
             lines.append(f"{done_label}:")
+
+        elif isinstance(stmt, IfStmt):
+            uid = len(lines)
+            else_label = f"_if_else_{uid}"
+            end_label = f"_if_end_{uid}"
+            false_target = else_label if stmt.else_body else end_label
+
+            _emit_cond_test(
+                stmt.cond, symbols, heap, temps, use_slot_rel, lines
+            )
+            lines.append(f"JMPF {false_target}")
+
+            heap = _emit_sub_stmts(
+                stmt.then_body,
+                block,
+                symbols,
+                heap,
+                temps,
+                shared_start,
+                shared_end,
+                use_slot_rel,
+                context_names,
+                lines,
+                context_param_specs,
+            )
+
+            if stmt.else_body:
+                lines.append(f"JMP {end_label}")
+                lines.append(f"{else_label}:")
+                heap = _emit_sub_stmts(
+                    stmt.else_body,
+                    block,
+                    symbols,
+                    heap,
+                    temps,
+                    shared_start,
+                    shared_end,
+                    use_slot_rel,
+                    context_names,
+                    lines,
+                    context_param_specs,
+                )
+
+            lines.append(f"{end_label}:")
+
+        elif isinstance(stmt, RepeatTimes):
+            uid = len(lines)
+            loop_label = f"_rep_times_{uid}"
+            end_label = f"_rep_times_end_{uid}"
+
+            _emit_eval_expr(
+                stmt.count,
+                target_reg="A",
+                scratch_reg="B",
+                symbols=symbols,
+                heap=heap,
+                temps=temps,
+                use_slot_rel=use_slot_rel,
+                lines=lines,
+                live_regs={SLOT_BASE_REG},
+            )
+            cnt_slot = temps.acquire()
+            _emit_store_temp(cnt_slot, "A", use_slot_rel, lines)
+
+            lines.append(f"{loop_label}:")
+            _emit_load_temp(cnt_slot, "A", use_slot_rel, lines)
+            lines.append("TSTZ A")
+            lines.append(f"JMPT {end_label}")
+
+            heap = _emit_sub_stmts(
+                stmt.body,
+                block,
+                symbols,
+                heap,
+                temps,
+                shared_start,
+                shared_end,
+                use_slot_rel,
+                context_names,
+                lines,
+                context_param_specs,
+            )
+
+            _emit_load_temp(cnt_slot, "A", use_slot_rel, lines)
+            lines.append("DEC A")
+            _emit_store_temp(cnt_slot, "A", use_slot_rel, lines)
+            lines.append(f"JMP {loop_label}")
+            lines.append(f"{end_label}:")
+            temps.release(cnt_slot)
+
+        elif isinstance(stmt, RepeatUntil):
+            uid = len(lines)
+            start_label = f"_rep_until_{uid}"
+
+            lines.append(f"{start_label}:")
+            heap = _emit_sub_stmts(
+                stmt.body,
+                block,
+                symbols,
+                heap,
+                temps,
+                shared_start,
+                shared_end,
+                use_slot_rel,
+                context_names,
+                lines,
+                context_param_specs,
+            )
+
+            _emit_cond_test(
+                stmt.cond, symbols, heap, temps, use_slot_rel, lines
+            )
+            lines.append(f"JMPF {start_label}")
+
+        elif isinstance(stmt, MatchStmt):
+            uid = len(lines)
+            end_label = f"_match_end_{uid}"
+
+            _emit_eval_expr(
+                stmt.target_expr,
+                target_reg="A",
+                scratch_reg="B",
+                symbols=symbols,
+                heap=heap,
+                temps=temps,
+                use_slot_rel=use_slot_rel,
+                lines=lines,
+                live_regs={SLOT_BASE_REG},
+            )
+            val_slot = temps.acquire()
+            _emit_store_temp(val_slot, "A", use_slot_rel, lines)
+
+            has_cond_arms = any(isinstance(a, MatchCondArm) for a in stmt.arms)
+            default_arms = [a for a in stmt.arms if isinstance(a, MatchDefaultArm)]
+
+            for idx, arm in enumerate(stmt.arms):
+                if isinstance(arm, MatchValueArm):
+                    skip_label = f"_match_skip_{uid}_{idx}"
+                    _emit_load_temp(val_slot, "A", use_slot_rel, lines)
+                    _emit_eval_expr(
+                        arm.value_expr,
+                        target_reg="B",
+                        scratch_reg="C",
+                        symbols=symbols,
+                        heap=heap,
+                        temps=temps,
+                        use_slot_rel=use_slot_rel,
+                        lines=lines,
+                        live_regs={SLOT_BASE_REG, "A"},
+                    )
+                    lines.append("TSTE A B")
+                    lines.append(f"JMPF {skip_label}")
+                    heap = _emit_sub_stmts(
+                        arm.body,
+                        block,
+                        symbols,
+                        heap,
+                        temps,
+                        shared_start,
+                        shared_end,
+                        use_slot_rel,
+                        context_names,
+                        lines,
+                        context_param_specs,
+                    )
+                    lines.append(f"JMP {end_label}")
+                    lines.append(f"{skip_label}:")
+
+                elif isinstance(arm, MatchCondArm):
+                    skip_label = f"_match_skip_{uid}_{idx}"
+                    _emit_load_temp(val_slot, "A", use_slot_rel, lines)
+                    _emit_eval_expr(
+                        arm.rhs_expr,
+                        target_reg="B",
+                        scratch_reg="C",
+                        symbols=symbols,
+                        heap=heap,
+                        temps=temps,
+                        use_slot_rel=use_slot_rel,
+                        lines=lines,
+                        live_regs={SLOT_BASE_REG, "A"},
+                    )
+                    _emit_compare_regs(arm.op, "A", "B", lines)
+                    lines.append(f"JMPF {skip_label}")
+                    heap = _emit_sub_stmts(
+                        arm.body,
+                        block,
+                        symbols,
+                        heap,
+                        temps,
+                        shared_start,
+                        shared_end,
+                        use_slot_rel,
+                        context_names,
+                        lines,
+                        context_param_specs,
+                    )
+                    lines.append(f"{skip_label}:")
+
+            if not has_cond_arms and default_arms:
+                for d_arm in default_arms:
+                    heap = _emit_sub_stmts(
+                        d_arm.body,
+                        block,
+                        symbols,
+                        heap,
+                        temps,
+                        shared_start,
+                        shared_end,
+                        use_slot_rel,
+                        context_names,
+                        lines,
+                        context_param_specs,
+                    )
+
+            temps.release(val_slot)
+            lines.append(f"{end_label}:")
 
         elif isinstance(stmt, Poke):
             if isinstance(stmt.address, int):

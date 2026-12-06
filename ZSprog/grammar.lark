@@ -53,8 +53,35 @@ alloc_expr: "ALLOC" "(" math_expr ")"
      | heap_stmt
      | context_call
      | atomic_stmt
+     | if_stmt
+     | repeat_times_stmt
+     | repeat_until_stmt
+     | match_stmt
 
-atomic_stmt: "ATOMIC" IDENTIFIER "{" nl (stmt nl)* "}"
+?cond: math_expr "==" math_expr   -> cond_eq
+     | math_expr ">"  math_expr   -> cond_gt
+     | math_expr "<"  math_expr   -> cond_lt
+
+if_stmt: "IF" "(" cond ")" then_block (nl? else_block)?
+then_block: "{" nl? (stmt (nl stmt)*)? nl? "}"
+else_block: "ELSE" "{" nl? (stmt (nl stmt)*)? nl? "}"
+
+repeat_times_stmt: "REPEAT" "TIMES" math_expr "{" nl? (stmt (nl stmt)*)? nl? "}"
+repeat_until_stmt: "REPEAT" "UNTIL" "(" cond ")" "{" nl? (stmt (nl stmt)*)? nl? "}"
+
+match_stmt: "MATCH" math_expr "{" nl? (match_arm nl)* "}"
+?match_arm: match_cond_arm
+          | match_default_arm
+          | match_value_arm
+
+match_cond_arm: "<" math_expr "{" nl? (stmt (nl stmt)*)? nl? "}"    -> match_lt
+              | ">" math_expr "{" nl? (stmt (nl stmt)*)? nl? "}"    -> match_gt
+
+match_default_arm: "DEFAULT" "{" nl? (stmt (nl stmt)*)? nl? "}"
+
+match_value_arm: ("==")? math_expr "{" nl? (stmt (nl stmt)*)? nl? "}"
+
+atomic_stmt: "ATOMIC" IDENTIFIER "{" nl? (stmt (nl stmt)*)? nl? "}"
 context_call: IDENTIFIER IDENTIFIER
 heap_stmt: "HEAP" "(" math_expr "," math_expr ")"
 free_stmt: "FREE" "(" math_expr ")"

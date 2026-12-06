@@ -11,35 +11,44 @@ MAP {
 
 CPU0 {
     DECLARE {
-        res[4]
-        a(10)
-        b(3)
-        c(2)
+        ctx_out[8]
     }
 
-    # 10 + 3 * 2 = 16 (prioriteit van * boven +)
-    res[0] = a + b * c
-
-    # (10 + 3) * 2 = 26 (haakjes overschrijven prioriteit)
-    res[1] = (a + b) * c
-
-    # 27 / 4 = 6 (gehele deling)
-    res[2] = 27 / 4
-
-    # 27 % 4 = 3 (modulo)
-    res[3] = 27 % 4
-
-    reken_ctx res
+    werk_ctx ctx_out
 }
 
-CONTEXT reken_ctx(out_buf) {
+CONTEXT werk_ctx(buf) {
     DECLARE {
-        basis(25)
-        noemer(7)
-        tussen(0)
+        n(6)
+        teller(0)
+        acc(0)
+        stap(2)
+        score(0)
     }
 
-    tussen = (basis * 3 + 5) / noemer
-    out_buf[0] = tussen
-    out_buf[1] = (basis * 3 + 5) % noemer
+    # 1. Rekenen + IF/ELSE op één regel in context (6 / 2 == 3 -> buf[0] = 77)
+    IF ((n / stap) == 3) { buf[0] = 77 } ELSE { buf[0] = 88 }
+
+    # 2. REPEAT TIMES op één regel in context: 3 * (2 * 3) = 18 -> buf[1] = 18
+    REPEAT TIMES 3 { acc = acc + (stap * 3) }
+    buf[1] = acc
+
+    # 3. REPEAT UNTIL op één regel in context: teller telt op tot 4 -> buf[2] = 4
+    REPEAT UNTIL (teller == 4) { teller = teller + 1 }
+    buf[2] = teller
+
+    # 4. MATCH op waarde + DEFAULT (armen op één regel, afgesloten met nl) -> buf[3] = 55
+    MATCH teller {
+        1 { buf[3] = 11 }
+        4 { buf[3] = 55 }
+        DEFAULT { buf[3] = 99 }
+    }
+
+    # 5. MATCH op vergelijking (armen op één regel; n = 6: < 10 (+1) en > 4 (+5) -> buf[4] = 6)
+    MATCH n {
+        < 10 { score = score + 1 }
+        > 4 { score = score + 5 }
+        > 20 { score = score + 50 }
+    }
+    buf[4] = score
 }
