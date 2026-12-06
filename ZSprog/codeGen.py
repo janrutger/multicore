@@ -154,6 +154,14 @@ def _build_slot_layout(program: Program, priv_start: int, priv_end: int) -> Slot
 
     return layout
 
+def _emit_save_reg(src_reg: str, save_reg: str, forbidden: set[str], lines: list[str]) -> None:
+    if save_reg == SLOT_BASE_REG or save_reg in forbidden or save_reg == src_reg:
+        raise ValueError(f"Ongeldig save_reg '{save_reg}' voor '{src_reg}'")
+    lines.append(f"LD {save_reg} {src_reg}")
+
+def _emit_restore_reg(dst_reg: str, save_reg: str, lines: list[str]) -> None:
+    lines.append(f"LD {dst_reg} {save_reg}")
+
 
 def _emit_init_all_registers(lines: list[str], exclude: set[str] | None = None) -> None:
     """Initialiseert architecturale registers op 0 (met optionele uitsluitingen)."""
@@ -163,9 +171,12 @@ def _emit_init_all_registers(lines: list[str], exclude: set[str] | None = None) 
         if reg not in skipped:
             lines.append(f"LDI {reg} 0")
 
-
-def _pick_distinct_reg(preferred: str, forbidden: set[str]) -> str:
-    blocked = forbidden | {SLOT_BASE_REG}
+def _pick_distinct_reg(
+    preferred: str,
+    live_regs: set[str],
+    extra_blocked: set[str] | None = None,
+) -> str:
+    blocked = live_regs | {SLOT_BASE_REG} | (extra_blocked or set())
     if preferred not in blocked:
         return preferred
     for cand in ("K", "L", "M", "C", "B", "A", "Y", "Z"):
@@ -175,10 +186,13 @@ def _pick_distinct_reg(preferred: str, forbidden: set[str]) -> str:
 
 
 def _emit_set_i_to_slot_base(lines: list[str]) -> None:
-    """Zet indexregister I op slot_base (bewaard in SLOT_BASE_REG)."""
+    """
+    Zet I op slot_base (uit SLOT_BASE_REG / X).
+    Leest: X. Overschrijft: I.
+    Let op: een eerder in I berekend adres gaat verloren tenzij het vooraf is bewaard.
+    """
     lines.append("LDI I 0")
     lines.append(f"ADD I {SLOT_BASE_REG}")
-
 
 def _emit_load_slot_var(entry: VarEntry, reg: str, lines: list[str]) -> None:
     assert entry.slot_offset is not None
@@ -216,6 +230,7 @@ def _emit_compute_index_addr_in_i(
     temps: TempAllocator,
     use_slot_rel: bool,
     lines: list[str],
+    live_regs: set[str] | None = None,
 ) -> None:
     entry = symbols.get(base_name)
     if entry.kind == "block":
@@ -241,10 +256,14 @@ def _emit_compute_index_addr_in_i(
         saved_i_slot = temps.acquire()
         _emit_store_temp(saved_i_slot, "I", use_slot_rel, lines)
 
+    active_live = {SLOT_BASE_REG, "I"} | (live_regs or set())
+    idx_target = _pick_distinct_reg("B", active_live)
+    idx_scratch = _pick_distinct_reg("C", active_live, {idx_target})
+
     _emit_eval_expr(
         index_expr,
-        target_reg="B",
-        scratch_reg="C",
+        target_reg=idx_target,
+        scratch_reg=idx_scratch,
         symbols=symbols,
         heap=heap,
         temps=temps,
@@ -256,7 +275,7 @@ def _emit_compute_index_addr_in_i(
         _emit_load_temp(saved_i_slot, "I", use_slot_rel, lines)
         temps.release(saved_i_slot)
 
-    lines.append("ADD I B")
+    lines.append(f"ADD I {idx_target}")
 
 
 def _emit_load_into_reg(
@@ -267,7 +286,10 @@ def _emit_load_into_reg(
     temps: TempAllocator,
     use_slot_rel: bool,
     lines: list[str],
+    live_regs: set[str] | None = None,
 ) -> None:
+    active_live = {SLOT_BASE_REG, reg} | (live_regs or set())
+
     if isinstance(operand, int):
         lines.append(f"LDI {reg} {operand}")
     elif isinstance(operand, str):
@@ -280,10 +302,20 @@ def _emit_load_into_reg(
     elif isinstance(operand, Alloc):
         if heap is None:
             raise RuntimeError("ALLOC gebruikt voordat HEAP(base, size) is aangeroepen")
+        size_target = _pick_distinct_reg("C", active_live)
+        size_scratch = _pick_distinct_reg("B", active_live, {size_target})
         _emit_eval_expr(
-            operand.size, "C", "B", symbols, heap, temps, use_slot_rel, lines
+            operand.size,
+            size_target,
+            size_scratch,
+            symbols,
+            heap,
+            temps,
+            use_slot_rel,
+            lines,
+            live_regs=active_live | {size_target},
         )
-        heap.emit_alloc(size_reg="C", out_reg=reg, lines=lines)
+        heap.emit_alloc(size_reg=size_target, out_reg=reg, lines=lines)
     elif isinstance(operand, IndexRead):
         _emit_compute_index_addr_in_i(
             base_name=operand.base,
@@ -293,6 +325,7 @@ def _emit_load_into_reg(
             temps=temps,
             use_slot_rel=use_slot_rel,
             lines=lines,
+            live_regs=active_live,
         )
         lines.append(f"LDX {reg} 0")
     else:
@@ -308,22 +341,44 @@ def _emit_eval_expr(
     temps: TempAllocator,
     use_slot_rel: bool,
     lines: list[str],
+    live_regs: set[str] | None = None,
 ) -> None:
+    active_live = {SLOT_BASE_REG} | (live_regs or set())
+
     if isinstance(expr, (int, str, Alloc, IndexRead)):
-        _emit_load_into_reg(expr, target_reg, symbols, heap, temps, use_slot_rel, lines)
+        _emit_load_into_reg(
+            expr, target_reg, symbols, heap, temps, use_slot_rel, lines, live_regs=active_live
+        )
         return
 
     if isinstance(expr, BinOp):
         _emit_eval_expr(
-            expr.left, target_reg, scratch_reg, symbols, heap, temps, use_slot_rel, lines
+            expr.left,
+            target_reg,
+            scratch_reg,
+            symbols,
+            heap,
+            temps,
+            use_slot_rel,
+            lines,
+            live_regs=active_live,
         )
         tmp_left = temps.acquire()
         _emit_store_temp(tmp_left, target_reg, use_slot_rel, lines)
 
-        rhs_reg = _pick_distinct_reg(scratch_reg, {target_reg})
-        rhs_scratch = _pick_distinct_reg(scratch_reg, {target_reg, rhs_reg})
+        rhs_live = active_live | {target_reg}
+        rhs_reg = _pick_distinct_reg(scratch_reg, rhs_live)
+        rhs_scratch = _pick_distinct_reg(scratch_reg, rhs_live, {rhs_reg})
         _emit_eval_expr(
-            expr.right, rhs_reg, rhs_scratch, symbols, heap, temps, use_slot_rel, lines
+            expr.right,
+            rhs_reg,
+            rhs_scratch,
+            symbols,
+            heap,
+            temps,
+            use_slot_rel,
+            lines,
+            live_regs=rhs_live | {rhs_reg},
         )
 
         _emit_load_temp(tmp_left, target_reg, use_slot_rel, lines)
@@ -388,9 +443,11 @@ def _emit_block_body(
                 heap=heap,
                 temps=temps,
                 use_slot_rel=use_slot_rel,
+                live_regs={SLOT_BASE_REG},
                 lines=lines,
             )
-            lines.append("LD Y I")
+            # I bevat nu het doeladres; bescherm I in Y tijdens evaluatie van stmt.value
+            _emit_save_reg(src_reg="I", save_reg="Y", forbidden={SLOT_BASE_REG}, lines=lines)
             _emit_eval_expr(
                 stmt.value,
                 target_reg="A",
@@ -399,9 +456,10 @@ def _emit_block_body(
                 heap=heap,
                 temps=temps,
                 use_slot_rel=use_slot_rel,
+                live_regs={SLOT_BASE_REG, "I", "Y"},
                 lines=lines,
             )
-            lines.append("LD I Y")
+            _emit_restore_reg(dst_reg="I", save_reg="Y", lines=lines)
             lines.append("STX A 0")
 
         elif isinstance(stmt, Assign):

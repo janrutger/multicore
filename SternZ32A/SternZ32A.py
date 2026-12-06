@@ -266,9 +266,9 @@ class SternZ32Mainboard:
         print("\n==========================================================")
         print("          SHARED GEHEUGEN DUMP (Adres 1024 t/m 1033)      ")
         print("==========================================================")
-        # for addr in range(1024, 1044): # shared range
+        for addr in range(1024, 1044): # shared range
         # for addr in range(2048, 2068): # Private range
-        for addr in range(2212, 2220): # 
+        # for addr in range(2212, 2220): # 
             waarde = self.mmu.memRead(addr, cpu_id=0)
             print(f"Adres {addr:<4} | Waarde: {waarde:>10}")
         print("==========================================================\n")

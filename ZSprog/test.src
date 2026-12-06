@@ -15,7 +15,6 @@ CPU0 {
     DECLARE {
         startwaarde(10)
         vlag[4]
-        a(32)
     }
 
     vlag[3] = startwaarde
@@ -26,7 +25,6 @@ CONTEXT werk_a(vlag) {
     DECLARE {
         plus(32)
         uit(0)
-        a(12)
     }
 
     uit = vlag[0] + plus
