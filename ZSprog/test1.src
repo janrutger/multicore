@@ -1,0 +1,31 @@
+MAP {
+    USE std_io
+    POOL 160
+
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+
+}
+
+CPU0 {
+    DECLARE {
+        startwaarde(10)
+        vlag[4]
+    }
+
+    vlag[3] = startwaarde
+    werk_a vlag
+}
+
+CONTEXT werk_a(vlag) {
+    DECLARE {
+        plus(32)
+        uit(0)
+    }
+
+    uit = vlag[3] + plus
+    vlag[0] = uit
+}

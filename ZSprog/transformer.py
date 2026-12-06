@@ -85,6 +85,11 @@ class Assign:
     target: str
     value: object
 
+@dataclass
+class AtomicBlock:
+    target: str
+    body: list[object]
+
 
 @dataclass
 class DeclareBlock:
@@ -162,6 +167,15 @@ class SternTransformer(Transformer):
         array_size = items[2] if len(items) > 2 else None
         return VarDecl(name=name, target=target, array_size=array_size)
 
+    def atomic_stmt(self, items):
+        filtered = [
+            item for item in items
+            if item is not None and not (isinstance(item, str) and item in ("{", "}"))
+        ]
+        target = str(filtered[0])
+        body = filtered[1:]
+        return AtomicBlock(target=target, body=body)
+
     def block_decl(self, items):
         return VarDecl(name=items[0], target=None, array_size=items[1])
 
@@ -210,7 +224,7 @@ class SternTransformer(Transformer):
                 params_list = item
             elif isinstance(item, DeclareBlock):
                 declare = item
-            elif isinstance(item, (Assign, IndexAssign, Poke, Free, HeapInit, ContextCall)):
+            elif isinstance(item, (Assign, IndexAssign, Poke, Free, HeapInit, ContextCall, AtomicBlock)):
                 stmts.append(item)
         return params_list, declare, stmts
 

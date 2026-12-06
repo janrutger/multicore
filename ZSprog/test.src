@@ -13,20 +13,54 @@ MAP {
 
 CPU0 {
     DECLARE {
-        startwaarde(10)
-        vlag[4]
+        heap_buf[64]
+        hp(0)
+        init_val(10)
     }
 
-    vlag[3] = startwaarde
-    werk_a vlag
+    HEAP(heap_buf, 64)
+    hp = ALLOC(4)
+    hp[0] = init_val
+    werk_1 hp
+    werk_2 hp
 }
 
-CONTEXT werk_a(vlag) {
+CONTEXT werk_1(p) {
     DECLARE {
-        plus(32)
-        uit(0)
+        stap(5)
+        tmp(0)
+        lokaal_ptr(0)
+        tag1(111)
     }
 
-    uit = vlag[0] + plus
-    vlag[0] = uit
+    ATOMIC p {
+        tmp = p[0] + stap
+        p[0] = tmp
+    }
+    p[1] = tmp
+
+    lokaal_ptr = ALLOC(2)
+    lokaal_ptr[0] = tag1
+    p[1] = lokaal_ptr
+    FREE(lokaal_ptr)
+}
+
+CONTEXT werk_2(p) {
+    DECLARE {
+        stap(27)
+        tmp(0)
+        lokaal_ptr(0)
+        tag2(222)
+    }
+
+    ATOMIC p {
+        tmp = p[0] + stap
+        p[0] = tmp
+    }
+    p[2] = tmp
+
+    lokaal_ptr = ALLOC(2)
+    lokaal_ptr[0] = tag2
+    p[2] = lokaal_ptr
+    FREE(lokaal_ptr)
 }

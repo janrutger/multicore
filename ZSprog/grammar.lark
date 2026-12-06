@@ -47,7 +47,9 @@ alloc_expr: "ALLOC" "(" math_expr ")"
      | free_stmt
      | heap_stmt
      | context_call
+     | atomic_stmt
 
+atomic_stmt: "ATOMIC" IDENTIFIER "{" nl (stmt nl)* "}"
 context_call: IDENTIFIER IDENTIFIER
 heap_stmt: "HEAP" "(" math_expr "," math_expr ")"
 free_stmt: "FREE" "(" math_expr ")"

@@ -1,0 +1,52 @@
+MAP {
+    USE std_io
+    POOL 160
+
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+
+    USE math, sync
+}
+
+CPU0 {
+    DECLARE {
+        heap_buf[64]
+        hp(0)
+        init_val(10)
+    }
+
+    HEAP(heap_buf, 64)
+    hp = ALLOC(4)
+    hp[0] = init_val
+    werk_1 hp
+    werk_2 hp
+}
+
+CONTEXT werk_1(p) {
+    DECLARE {
+        stap(5)
+        tmp(0)
+    }
+
+    ATOMIC p {
+        tmp = p[0] + stap
+        p[0] = tmp
+    }
+    p[1] = tmp
+}
+
+CONTEXT werk_2(p) {
+    DECLARE {
+        stap(27)
+        tmp(0)
+    }
+
+    ATOMIC p {
+        tmp = p[0] + stap
+        p[0] = tmp
+    }
+    p[2] = tmp
+}

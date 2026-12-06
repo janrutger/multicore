@@ -11,7 +11,8 @@ from transformer import (
     Alloc,
     Free,
     HeapInit,
-    ContextCall
+    ContextCall,
+    AtomicBlock
 )
 from assemblerV3 import assemble
 from std_mem import StdMemEmitter, PrivateSlotEmitter
@@ -23,6 +24,7 @@ SLOT_HEADER_SIZE = 4
 MAX_SLOTS_PER_CPU = 3
 SLOT_ID_OFFSET = 1
 SLOT_BODY_OFFSET = 2  # +0 slot_base (in X), +1 slot_id, +2.. lokale vars & temps
+HEAP_HEADER_SIZE = 3  # +0 lock, +1 status, +2 size
 
 
 @dataclass
@@ -33,6 +35,7 @@ class VarEntry:
     size: int = 1
     segment: str = "PRIVATE"
     kind: str = "scalar"  # "scalar" | "pointer" | "block"
+    payload_offset: int = 0
 
 
 class SymbolTable:
@@ -48,6 +51,7 @@ class SymbolTable:
         size: int = 1,
         segment: str = "PRIVATE",
         kind: str = "scalar",
+        payload_offset: int = 0,
     ) -> VarEntry:
         if name in self._entries:
             raise NameError(f"Variabele '{name}' is al gedeclareerd")
@@ -58,6 +62,7 @@ class SymbolTable:
             size=size,
             segment=segment,
             kind=kind,
+            payload_offset=payload_offset,
         )
         self._entries[name] = entry
         return entry
@@ -221,6 +226,35 @@ def _emit_store_temp(temp_slot: int, reg: str, use_slot_rel: bool, lines: list[s
     else:
         lines.append(f"STO {reg} {temp_slot}")
 
+def _emit_heap_ptr_into_reg(
+    entry: VarEntry,
+    out_reg: str,
+    lines: list[str],
+) -> None:
+    """Laadt het basisadres van een heap-pointer in `out_reg` (zonder payload_offset of index)."""
+    if entry.segment == "PRIVATE" and entry.slot_offset is not None:
+        _emit_load_slot_var(entry, out_reg, lines)
+    else:
+        assert entry.addr is not None
+        lines.append(f"LDM {out_reg} {entry.addr}")
+
+
+# def _emit_lockp_ptr(entry: VarEntry, ptr_reg: str, uid: int, lines: list[str]) -> None:
+#     """Acquireert het mutex-woord op offset +0 van het heap-object via LOCKP."""
+#     retry_label = f"_lockp_{uid}"
+#     _emit_heap_ptr_into_reg(entry, ptr_reg, lines)
+#     lines.append(f"{retry_label}:")
+#     lines.append(f"LOCKP {ptr_reg}")
+#     lines.append(f"FAIL {retry_label}")
+
+
+# def _emit_unlockp_ptr(entry: VarEntry, ptr_reg: str, uid: int, lines: list[str]) -> None:
+#     """Geeft het mutex-woord op offset +0 van het heap-object vrij via UNLOCKP."""
+#     retry_label = f"_unlockp_{uid}"
+#     _emit_heap_ptr_into_reg(entry, ptr_reg, lines)
+#     lines.append(f"{retry_label}:")
+#     lines.append(f"UNLOCKP {ptr_reg}")
+#     lines.append(f"FAIL {retry_label}")
 
 def _emit_compute_index_addr_in_i(
     base_name: str,
@@ -233,22 +267,27 @@ def _emit_compute_index_addr_in_i(
     live_regs: set[str] | None = None,
 ) -> None:
     entry = symbols.get(base_name)
-    if entry.kind == "block":
-        assert entry.addr is not None
-        lines.append(f"LDI I {entry.addr}")
-    elif entry.kind == "pointer":
+    if entry.kind in ("block", "pointer"):
         if entry.segment == "PRIVATE" and entry.slot_offset is not None:
             _emit_load_slot_var(entry, "I", lines)
+        elif entry.addr is not None:
+            if entry.kind == "block":
+                lines.append(f"LDI I {entry.addr}")
+            else:
+                lines.append(f"LDM I {entry.addr}")
         else:
-            assert entry.addr is not None
-            lines.append(f"LDM I {entry.addr}")
-        if PAYLOAD_OFFSET != 0:
-            lines.append(f"LDI B {PAYLOAD_OFFSET}")
-            lines.append("ADD I B")
+            raise AssertionError(
+                f"Variabele '{base_name}' (kind={entry.kind}) heeft geen adres of slot_offset"
+            )
     else:
         raise TypeError(
             f"Variabele '{base_name}' (kind={entry.kind}) ondersteunt geen indexering"
         )
+
+    if entry.payload_offset != 0:
+        offset_reg = _pick_distinct_reg("B", {SLOT_BASE_REG, "I"} | (live_regs or set()))
+        lines.append(f"LDI {offset_reg} {entry.payload_offset}")
+        lines.append(f"ADD I {offset_reg}")
 
     need_save_i = isinstance(index_expr, (BinOp, IndexRead, Alloc))
     saved_i_slot: int | None = None
@@ -328,6 +367,8 @@ def _emit_load_into_reg(
             live_regs=active_live,
         )
         lines.append(f"LDX {reg} 0")
+
+    
     else:
         raise ValueError(f"Onbekende of nog niet ondersteunde operand: {operand!r}")
 
@@ -405,6 +446,7 @@ def _emit_block_body(
     use_slot_rel: bool,
     context_names: set[str],
     lines: list[str],
+    context_param_specs: dict[str, list[tuple[str, int]]] | None = None,
 ) -> StdMemEmitter | None:
     for stmt in block.stmts:
         if isinstance(stmt, HeapInit):
@@ -446,7 +488,6 @@ def _emit_block_body(
                 live_regs={SLOT_BASE_REG},
                 lines=lines,
             )
-            # I bevat nu het doeladres; bescherm I in Y tijdens evaluatie van stmt.value
             _emit_save_reg(src_reg="I", save_reg="Y", forbidden={SLOT_BASE_REG}, lines=lines)
             _emit_eval_expr(
                 stmt.value,
@@ -466,6 +507,7 @@ def _emit_block_body(
             target_entry = symbols.get(stmt.target)
             if isinstance(stmt.value, Alloc):
                 target_entry.kind = "pointer"
+                target_entry.payload_offset = HEAP_HEADER_SIZE
             _emit_eval_expr(
                 stmt.value,
                 target_reg="A",
@@ -483,23 +525,34 @@ def _emit_block_body(
                 lines.append(f"STO A {target_entry.addr}")
 
         elif isinstance(stmt, ContextCall):
-          if stmt.name not in context_names:
-              raise NameError(f"Onbekend CONTEXT-blok '{stmt.name}'")
+            if stmt.name not in context_names:
+                raise NameError(f"Onbekend CONTEXT-blok '{stmt.name}'")
 
-          arg_entry = symbols.get(stmt.arg)
-          if arg_entry.segment == "PRIVATE" and arg_entry.slot_offset is not None:
-              _emit_load_slot_var(arg_entry, "Z", lines)
-          elif arg_entry.kind == "block":
-              assert arg_entry.addr is not None
-              lines.append(f"LDI Z {arg_entry.addr}")
-          else:
-              assert arg_entry.addr is not None
-              lines.append(f"LDM Z {arg_entry.addr}")
+            arg_entry = symbols.get(stmt.arg)
+            if context_param_specs is not None:
+                context_param_specs[stmt.name] = [(arg_entry.kind, arg_entry.payload_offset)]
 
-          retry_label = f"_ctx_spawn_{stmt.name}_{len(lines)}"
-          lines.append(f"{retry_label}:")
-          lines.append(f"CONTEXT Z _ctx_{stmt.name}")
-          lines.append(f"FAIL {retry_label}")
+            if arg_entry.segment == "PRIVATE" and arg_entry.slot_offset is not None:
+                _emit_load_slot_var(arg_entry, "Z", lines)
+            elif arg_entry.kind == "block":
+                assert arg_entry.addr is not None
+                lines.append(f"LDI Z {arg_entry.addr}")
+            else:
+                assert arg_entry.addr is not None
+                lines.append(f"LDM Z {arg_entry.addr}")
+
+            uid = len(lines)
+            retry_label = f"_ctx_spawn_{stmt.name}_{uid}"
+            done_label = f"_ctx_spawned_{stmt.name}_{uid}"
+            ctx_label = f"_ctx_{stmt.name}"
+
+            lines.append(f"{retry_label}:")
+            lines.append(f"RCONTEXT Z {ctx_label}")
+            lines.append(f"SUCCES {done_label}")
+            lines.append(f"CONTEXT Z {ctx_label}")
+            lines.append(f"SUCCES {done_label}")
+            lines.append(f"JMP {retry_label}")
+            lines.append(f"{done_label}:")
 
         elif isinstance(stmt, Poke):
             if isinstance(stmt.address, int):
@@ -540,6 +593,56 @@ def _emit_block_body(
             )
             heap.emit_free(ptr_reg="B", lines=lines)
 
+        elif isinstance(stmt, AtomicBlock):
+            target_entry = symbols.get(stmt.target)
+            uid = len(lines)
+            acquire_label = f"_atomic_acquire_{uid}"
+            crit_label = f"_atomic_crit_{uid}"
+            unlock_label = f"_atomic_unlock_{uid}"
+
+            is_ptr = target_entry.kind == "pointer"
+            if is_ptr:
+                lock_reg = "L"
+                _emit_heap_ptr_into_reg(target_entry, lock_reg, lines)
+                lock_inst = f"LOCKP {lock_reg}"
+                unlock_inst = f"UNLOCKP {lock_reg}"
+            else:
+                assert target_entry.addr is not None
+                lock_inst = f"LOCK {target_entry.addr}"
+                unlock_inst = f"UNLOCK {target_entry.addr}"
+
+            lines.append(f"; --- ATOMIC {stmt.target} (id={uid}) ---")
+            lines.append(f"{acquire_label}:")
+            lines.append(lock_inst)
+            lines.append(f"SUCCES {crit_label}")
+            lines.append(f"JMP {acquire_label}")
+            lines.append(f"{crit_label}:")
+
+            inner_block = Block(
+                kind=block.kind,
+                name=block.name,
+                params=[],
+                declare=None,
+                stmts=stmt.body,
+            )
+            heap = _emit_block_body(
+                block=inner_block,
+                symbols=symbols,
+                heap=heap,
+                temps=temps,
+                shared_start=shared_start,
+                shared_end=shared_end,
+                use_slot_rel=use_slot_rel,
+                context_names=context_names,
+                lines=lines,
+                context_param_specs=context_param_specs,
+            )
+
+            lines.append(f"{unlock_label}:")
+            if is_ptr:
+                _emit_heap_ptr_into_reg(target_entry, "L", lines)
+            lines.append(unlock_inst)
+
     return heap
 
 
@@ -552,6 +655,7 @@ def _emit_context_block(
     next_shared_addr: int,
     heap: StdMemEmitter | None,
     lines: list[str],
+    param_specs: list[tuple[str, int]] | None = None,
 ) -> int:
     ctx_name = ctx.name or "anon_context"
     label = f"_ctx_{ctx_name}:"
@@ -573,20 +677,23 @@ def _emit_context_block(
 
     # Parameter (bijv. invoer) wordt onderwater als lokale pointer-variabele in slot opgenomen
     param_names = list(ctx.params)
-    for p_name in param_names:
+    for idx, p_name in enumerate(param_names):
+        specs = param_specs or []
+        p_kind, p_offset = specs[idx] if idx < len(specs) else ("pointer", 0)
         if next_slot_offset > layout.pool_size - 1:
             raise MemoryError(
                 f"POOL-limiet ({layout.pool_size}) overschreden bij parameter '{p_name}' in CONTEXT '{ctx_name}'"
             )
+        p_kind, p_offset = param_specs[idx] if idx < len(param_specs) else ("pointer", 0)
         p_entry = ctx_symbols.declare(
             name=p_name,
             slot_offset=next_slot_offset,
             size=1,
             segment="PRIVATE",
-            kind="pointer",
+            kind=p_kind,
+            payload_offset=p_offset,
         )
         next_slot_offset += 1
-        # Bij CONTEXT Z <label> komt invoer binnen in register Z
         _emit_store_slot_var(p_entry, "Z", lines)
 
     if ctx.declare:
@@ -728,6 +835,8 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
       b.name for b in program.blocks if b.kind == "CONTEXT" and b.name is not None
     }
 
+    context_param_specs: dict[str, list[tuple[str, int]]] = {}
+
     # 2. CPU0 statements genereren
     heap = _emit_block_body(
         block=cpu0,
@@ -739,6 +848,7 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
         shared_end=shared_end,
         use_slot_rel=False,
         lines=lines,
+        context_param_specs=context_param_specs,
     )
 
     sync_label = f"_allsync_{len(lines)}"
@@ -749,6 +859,7 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
     # 3. CONTEXT-blokken genereren na HALT
     for block in program.blocks:
         if block.kind == "CONTEXT":
+            ctx_name = block.name or "anon_context"
             next_shared_addr = _emit_context_block(
                 ctx=block,
                 layout=layout,
@@ -758,6 +869,7 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
                 next_shared_addr=next_shared_addr,
                 heap=heap,
                 lines=lines,
+                param_specs=context_param_specs.get(ctx_name, []),
             )
 
     return "\n".join(lines), symbols
