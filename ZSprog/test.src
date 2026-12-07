@@ -12,257 +12,80 @@ MAP {
 
 CPU0 {
     DECLARE {
-        grid[400]
-        base0(0)
-        base1(100)
-        base2(200)
-        base3(300)
-        row(0)
-        col(0)
-        idx(0)
-        val(0)
-    }
-
-    # Start 4 workers voor elk 100 pixels (0..99, 100..199, 200..299, 300..399)
-    mandel_q0 base0
-    mandel_q1 base1
-    mandel_q2 base2
-    mandel_q3 base3
-
-    # Na ALLSYNC zijn alle workers klaar en staan alle 400 waarden in grid[0..399]
-    row = 0
-    REPEAT TIMES 20 {
-        col = 0
-        REPEAT TIMES 20 {
-            idx = row * 20 + col
-            val = grid[idx]
-
-            MATCH val {
-                < 4 {
-                    PRTC(46)
-                }
-                < 10 {
-                    PRTC(43)
-                }
-                < 20 {
-                    PRTC(42)
-                }
-                > 19 {
-                    PRTC(35)
-                }
-            }
-
-            col = col + 1
+        STRUCT TellerContract {
+            teller(0)
+            stap(5)
+            totaal(0)
         }
-        PRTC(10)
-        row = row + 1
+
+        res[2]
+
+        heap_buf[256]
+        contract(0)
+        eind_teller(0)
+        eind_totaal(0)
     }
+
+    res[0] = 0
+    res[1] = 0
+
+    HEAP(heap_buf, 256)
+
+    contract = NEW TellerContract
+    contract.totaal = 100
+
+    # Start 3 workers die via ATOMIC op de struct-pointer `contract` werken
+    REPEAT TIMES 3 {
+        worker contract
+    }
+
+    # Na ALLSYNC zijn alle workers klaar
+    eind_teller = contract.teller
+    eind_totaal = contract.totaal
+
+    # Zet resultaten zichtbaar in SHARED (1024 en 1025)
+    # POKE(1024, eind_teller)
+    # POKE(1025, eind_totaal)
+
+
+
+    # Verwacht: teller = 15 (3 * 5) en totaal = 115 (100 + 3 * 5)
+    IF (eind_teller == 15) {
+        IF (eind_totaal == 115) {
+            PRTC(79)
+        } ELSE {
+            PRTC(69)
+        }
+    } ELSE {
+        PRTC(69)
+    }
+
+    res[0] = eind_teller
+    res[1] = eind_totaal
+
+    FREE(contract)
 }
 
-CONTEXT mandel_q0(start_idx) {
+CONTEXT worker(job) {
     DECLARE {
-        idx(0)
-        end_idx(100)
-        px(0)
-        py(0)
-        cx(0)
-        cy(0)
-        zx(0)
-        zy(0)
-        zx2(0)
-        zy2(0)
-        iter(0)
-        max_iter(20)
-        bailout(4000)
-        done(0)
-    }
-
-    idx = start_idx
-    REPEAT UNTIL (idx == end_idx) {
-        px = idx % 20
-        py = idx / 20
-        cx = px * 150 - 2000
-        cy = py * 150 - 1350
-
-        zx = 0
-        zy = 0
-        iter = 0
-        done = 0
-
-        REPEAT UNTIL (done == 1) {
-            zx2 = mulFP(zx, zx)
-            zy2 = mulFP(zy, zy)
-
-            IF (zx2 + zy2 > bailout) {
-                done = 1
-            } ELSE {
-                zy = 2 * mulFP(zx, zy) + cy
-                zx = zx2 - zy2 + cx
-                iter = iter + 1
-
-                IF (iter == max_iter) {
-                    done = 1
-                }
-            }
+        STRUCT LokaleDoos {
+            delta(0)
+            extra(2)
         }
 
-        POKE(1024 + idx, iter)
-        idx = idx + 1
-    }
-}
-
-CONTEXT mandel_q1(start_idx) {
-    DECLARE {
-        idx(0)
-        end_idx(200)
-        px(0)
-        py(0)
-        cx(0)
-        cy(0)
-        zx(0)
-        zy(0)
-        zx2(0)
-        zy2(0)
-        iter(0)
-        max_iter(20)
-        bailout(4000)
-        done(0)
+        doos(0)
+        huidig(0)
     }
 
-    idx = start_idx
-    REPEAT UNTIL (idx == end_idx) {
-        px = idx % 20
-        py = idx / 20
-        cx = px * 150 - 2000
-        cy = py * 150 - 1350
+    # Test ook STRUCT + NEW + punt-velden binnen een CONTEXT
+    doos = NEW LokaleDoos
+    doos.delta = job.stap
+    huidig = doos.delta + doos.extra
+    FREE(doos)
 
-        zx = 0
-        zy = 0
-        iter = 0
-        done = 0
-
-        REPEAT UNTIL (done == 1) {
-            zx2 = mulFP(zx, zx)
-            zy2 = mulFP(zy, zy)
-
-            IF (zx2 + zy2 > bailout) {
-                done = 1
-            } ELSE {
-                zy = 2 * mulFP(zx, zy) + cy
-                zx = zx2 - zy2 + cx
-                iter = iter + 1
-
-                IF (iter == max_iter) {
-                    done = 1
-                }
-            }
-        }
-
-        POKE(1024 + idx, iter)
-        idx = idx + 1
-    }
-}
-
-CONTEXT mandel_q2(start_idx) {
-    DECLARE {
-        idx(0)
-        end_idx(300)
-        px(0)
-        py(0)
-        cx(0)
-        cy(0)
-        zx(0)
-        zy(0)
-        zx2(0)
-        zy2(0)
-        iter(0)
-        max_iter(20)
-        bailout(4000)
-        done(0)
-    }
-
-    idx = start_idx
-    REPEAT UNTIL (idx == end_idx) {
-        px = idx % 20
-        py = idx / 20
-        cx = px * 150 - 2000
-        cy = py * 150 - 1350
-
-        zx = 0
-        zy = 0
-        iter = 0
-        done = 0
-
-        REPEAT UNTIL (done == 1) {
-            zx2 = mulFP(zx, zx)
-            zy2 = mulFP(zy, zy)
-
-            IF (zx2 + zy2 > bailout) {
-                done = 1
-            } ELSE {
-                zy = 2 * mulFP(zx, zy) + cy
-                zx = zx2 - zy2 + cx
-                iter = iter + 1
-
-                IF (iter == max_iter) {
-                    done = 1
-                }
-            }
-        }
-
-        POKE(1024 + idx, iter)
-        idx = idx + 1
-    }
-}
-
-CONTEXT mandel_q3(start_idx) {
-    DECLARE {
-        idx(0)
-        end_idx(400)
-        px(0)
-        py(0)
-        cx(0)
-        cy(0)
-        zx(0)
-        zy(0)
-        zx2(0)
-        zy2(0)
-        iter(0)
-        max_iter(20)
-        bailout(4000)
-        done(0)
-    }
-
-    idx = start_idx
-    REPEAT UNTIL (idx == end_idx) {
-        px = idx % 20
-        py = idx / 20
-        cx = px * 150 - 2000
-        cy = py * 150 - 1350
-
-        zx = 0
-        zy = 0
-        iter = 0
-        done = 0
-
-        REPEAT UNTIL (done == 1) {
-            zx2 = mulFP(zx, zx)
-            zy2 = mulFP(zy, zy)
-
-            IF (zx2 + zy2 > bailout) {
-                done = 1
-            } ELSE {
-                zy = 2 * mulFP(zx, zy) + cy
-                zx = zx2 - zy2 + cx
-                iter = iter + 1
-
-                IF (iter == max_iter) {
-                    done = 1
-                }
-            }
-        }
-
-        POKE(1024 + idx, iter)
-        idx = idx + 1
+    # Veilig bijwerken van velden in het meegegeven struct-contract
+    ATOMIC job {
+        job.teller = job.teller + job.stap
+        job.totaal = job.totaal + job.stap
     }
 }

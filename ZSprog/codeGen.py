@@ -3,6 +3,10 @@ from dataclasses import dataclass
 from transformer import (
     Program,
     Block,
+    StructDef,
+    NewExpr,
+    FieldRead,
+    FieldAssign,
     Assign,
     IndexAssign,
     IndexRead,
@@ -43,6 +47,8 @@ SLOT_ID_OFFSET = 1
 SLOT_BODY_OFFSET = 2  # +0 slot_base (in X), +1 slot_id, +2.. lokale vars & temps
 HEAP_HEADER_SIZE = 3  # +0 lock, +1 status, +2 size
 
+ParamSpec = tuple[str, int, str | None]  # (kind, payload_offset, struct_type)
+
 
 @dataclass
 class VarEntry:
@@ -53,6 +59,7 @@ class VarEntry:
     segment: str = "PRIVATE"
     kind: str = "scalar"  # "scalar" | "pointer" | "block"
     payload_offset: int = 0
+    struct_type: str | None = None
 
 
 class SymbolTable:
@@ -69,6 +76,7 @@ class SymbolTable:
         segment: str = "PRIVATE",
         kind: str = "scalar",
         payload_offset: int = 0,
+        struct_type: str | None = None,
     ) -> VarEntry:
         if name in self._entries:
             raise NameError(f"Variabele '{name}' is al gedeclareerd")
@@ -80,6 +88,7 @@ class SymbolTable:
             segment=segment,
             kind=kind,
             payload_offset=payload_offset,
+            struct_type=struct_type,
         )
         self._entries[name] = entry
         return entry
@@ -177,6 +186,35 @@ def _build_slot_layout(program: Program, priv_start: int, priv_end: int) -> Slot
     return layout
 
 
+def _register_structs_from_block(block: Block, structs: dict[str, StructDef]) -> None:
+    if not block.declare:
+        return
+    for s_def in block.declare.structs:
+        structs[s_def.name] = s_def
+
+
+def _resolve_field_index(
+    base_name: str,
+    field_name: str,
+    symbols: SymbolTable,
+    structs: dict[str, StructDef],
+) -> int:
+    entry = symbols.get(base_name)
+    if not entry.struct_type:
+        raise TypeError(
+            f"Variabele '{base_name}' is geen STRUCT-instantie (kan veld '{field_name}' niet lezen/schrijven)"
+        )
+    s_def = structs.get(entry.struct_type)
+    if s_def is None:
+        raise NameError(f"Onbekend STRUCT-type '{entry.struct_type}' op variabele '{base_name}'")
+    for idx, f in enumerate(s_def.fields):
+        if f.name == field_name:
+            return idx
+    raise AttributeError(
+        f"STRUCT '{entry.struct_type}' heeft geen veld '{field_name}'"
+    )
+
+
 def _emit_save_reg(src_reg: str, save_reg: str, forbidden: set[str], lines: list[str]) -> None:
     if save_reg == SLOT_BASE_REG or save_reg in forbidden or save_reg == src_reg:
         raise ValueError(f"Ongeldig save_reg '{save_reg}' voor '{src_reg}'")
@@ -272,6 +310,7 @@ def _emit_compute_index_addr_in_i(
     live_regs: set[str] | None = None,
     io: StdIoEmitter | None = None,
     fp: StdFixedPointEmitter | None = None,
+    structs: dict[str, StructDef] | None = None,
 ) -> None:
     entry = symbols.get(base_name)
     if entry.kind in ("block", "pointer"):
@@ -296,7 +335,10 @@ def _emit_compute_index_addr_in_i(
         lines.append(f"LDI {offset_reg} {entry.payload_offset}")
         lines.append(f"ADD I {offset_reg}")
 
-    need_save_i = isinstance(index_expr, (BinOp, IndexRead, Alloc, KeyRead, ToFp, FromFp, MulFp, DivFp))
+    need_save_i = isinstance(
+        index_expr,
+        (BinOp, IndexRead, FieldRead, NewExpr, Alloc, KeyRead, ToFp, FromFp, MulFp, DivFp),
+    )
     saved_i_slot: int | None = None
     if need_save_i:
         saved_i_slot = temps.acquire()
@@ -317,6 +359,7 @@ def _emit_compute_index_addr_in_i(
         lines=lines,
         io=io,
         fp=fp,
+        structs=structs,
     )
 
     if saved_i_slot is not None:
@@ -324,6 +367,68 @@ def _emit_compute_index_addr_in_i(
         temps.release(saved_i_slot)
 
     lines.append(f"ADD I {idx_target}")
+
+
+def _emit_new_struct(
+    expr: NewExpr,
+    target_reg: str,
+    symbols: SymbolTable,
+    heap: StdMemEmitter | None,
+    temps: TempAllocator,
+    use_slot_rel: bool,
+    lines: list[str],
+    live_regs: set[str] | None = None,
+    io: StdIoEmitter | None = None,
+    fp: StdFixedPointEmitter | None = None,
+    structs: dict[str, StructDef] | None = None,
+) -> None:
+    if heap is None:
+        raise RuntimeError(
+            f"NEW {expr.struct_name} gebruikt voordat HEAP(base, size) is aangeroepen"
+        )
+    struct_registry = structs or {}
+    s_def = struct_registry.get(expr.struct_name)
+    if s_def is None:
+        raise NameError(f"Onbekende STRUCT '{expr.struct_name}' in NEW")
+
+    field_count = len(s_def.fields)
+    alloc_size = max(1, field_count)
+    active_live = {SLOT_BASE_REG, target_reg} | (live_regs or set())
+
+    size_reg = _pick_distinct_reg("C", active_live)
+    lines.append(f"LDI {size_reg} {alloc_size}")
+    heap.emit_alloc(size_reg=size_reg, out_reg=target_reg, lines=lines)
+
+    # Bewaar pointer-basisadres in een temp-slot tijdens veld-initialisatie
+    ptr_slot = temps.acquire()
+    _emit_store_temp(ptr_slot, target_reg, use_slot_rel, lines)
+
+    for idx, field in enumerate(s_def.fields):
+        # I = ptr_base + HEAP_HEADER_SIZE + idx
+        _emit_load_temp(ptr_slot, "I", use_slot_rel, lines)
+        lines.append(f"LDI B {HEAP_HEADER_SIZE + idx}")
+        lines.append("ADD I B")
+        _emit_save_reg(src_reg="I", save_reg="Y", forbidden={SLOT_BASE_REG}, lines=lines)
+
+        _emit_eval_expr(
+            field.expr,
+            target_reg="A",
+            scratch_reg="B",
+            symbols=symbols,
+            heap=heap,
+            temps=temps,
+            use_slot_rel=use_slot_rel,
+            lines=lines,
+            live_regs={SLOT_BASE_REG, "I", "Y"},
+            io=io,
+            fp=fp,
+            structs=struct_registry,
+        )
+        _emit_restore_reg(dst_reg="I", save_reg="Y", lines=lines)
+        lines.append("STX A 0")
+
+    _emit_load_temp(ptr_slot, target_reg, use_slot_rel, lines)
+    temps.release(ptr_slot)
 
 
 def _emit_load_into_reg(
@@ -337,6 +442,7 @@ def _emit_load_into_reg(
     live_regs: set[str] | None = None,
     io: StdIoEmitter | None = None,
     fp: StdFixedPointEmitter | None = None,
+    structs: dict[str, StructDef] | None = None,
 ) -> None:
     active_live = {SLOT_BASE_REG, reg} | (live_regs or set())
 
@@ -349,6 +455,20 @@ def _emit_load_into_reg(
         else:
             assert entry.addr is not None
             lines.append(f"LDM {reg} {entry.addr}")
+    elif isinstance(operand, NewExpr):
+        _emit_new_struct(
+            expr=operand,
+            target_reg=reg,
+            symbols=symbols,
+            heap=heap,
+            temps=temps,
+            use_slot_rel=use_slot_rel,
+            lines=lines,
+            live_regs=active_live,
+            io=io,
+            fp=fp,
+            structs=structs,
+        )
     elif isinstance(operand, Alloc):
         if heap is None:
             raise RuntimeError("ALLOC gebruikt voordat HEAP(base, size) is aangeroepen")
@@ -366,6 +486,7 @@ def _emit_load_into_reg(
             live_regs=active_live | {size_target},
             io=io,
             fp=fp,
+            structs=structs,
         )
         heap.emit_alloc(size_reg=size_target, out_reg=reg, lines=lines)
     elif isinstance(operand, KeyRead):
@@ -384,6 +505,23 @@ def _emit_load_into_reg(
             live_regs=active_live,
             io=io,
             fp=fp,
+            structs=structs,
+        )
+        lines.append(f"LDX {reg} 0")
+    elif isinstance(operand, FieldRead):
+        field_idx = _resolve_field_index(operand.base, operand.field, symbols, structs or {})
+        _emit_compute_index_addr_in_i(
+            base_name=operand.base,
+            index_expr=field_idx,
+            symbols=symbols,
+            heap=heap,
+            temps=temps,
+            use_slot_rel=use_slot_rel,
+            lines=lines,
+            live_regs=active_live,
+            io=io,
+            fp=fp,
+            structs=structs,
         )
         lines.append(f"LDX {reg} 0")
     elif isinstance(operand, (ToFp, FromFp, MulFp, DivFp)):
@@ -399,6 +537,7 @@ def _emit_load_into_reg(
             live_regs=active_live,
             io=io,
             fp=fp,
+            structs=structs,
         )
     else:
         raise ValueError(f"Onbekende of nog niet ondersteunde operand: {operand!r}")
@@ -416,11 +555,14 @@ def _emit_eval_expr(
     live_regs: set[str] | None = None,
     io: StdIoEmitter | None = None,
     fp: StdFixedPointEmitter | None = None,
+    structs: dict[str, StructDef] | None = None,
 ) -> None:
     active_live = {SLOT_BASE_REG} | (live_regs or set())
 
-    if isinstance(expr, (int, str, Alloc, IndexRead, KeyRead, ToFp, FromFp, MulFp, DivFp)):
-        if isinstance(expr, (int, str, Alloc, IndexRead, KeyRead)):
+    if isinstance(
+        expr, (int, str, NewExpr, Alloc, IndexRead, FieldRead, KeyRead, ToFp, FromFp, MulFp, DivFp)
+    ):
+        if isinstance(expr, (int, str, NewExpr, Alloc, IndexRead, FieldRead, KeyRead)):
             _emit_load_into_reg(
                 expr,
                 target_reg,
@@ -432,6 +574,7 @@ def _emit_eval_expr(
                 live_regs=active_live,
                 io=io,
                 fp=fp,
+                structs=structs,
             )
             return
 
@@ -450,6 +593,7 @@ def _emit_eval_expr(
                 live_regs=active_live,
                 io=io,
                 fp=fp,
+                structs=structs,
             )
             fp.emit_to_fp(val_reg=target_reg, lines=lines)
             return
@@ -469,6 +613,7 @@ def _emit_eval_expr(
                 live_regs=active_live,
                 io=io,
                 fp=fp,
+                structs=structs,
             )
             fp.emit_from_fp(val_reg=target_reg, lines=lines)
             return
@@ -488,6 +633,7 @@ def _emit_eval_expr(
                 live_regs=active_live,
                 io=io,
                 fp=fp,
+                structs=structs,
             )
             tmp_left = temps.acquire()
             _emit_store_temp(tmp_left, target_reg, use_slot_rel, lines)
@@ -507,6 +653,7 @@ def _emit_eval_expr(
                 live_regs=rhs_live | {rhs_reg},
                 io=io,
                 fp=fp,
+                structs=structs,
             )
 
             _emit_load_temp(tmp_left, target_reg, use_slot_rel, lines)
@@ -531,6 +678,7 @@ def _emit_eval_expr(
             live_regs=active_live,
             io=io,
             fp=fp,
+            structs=structs,
         )
         tmp_left = temps.acquire()
         _emit_store_temp(tmp_left, target_reg, use_slot_rel, lines)
@@ -550,6 +698,7 @@ def _emit_eval_expr(
             live_regs=rhs_live | {rhs_reg},
             io=io,
             fp=fp,
+            structs=structs,
         )
 
         _emit_load_temp(tmp_left, target_reg, use_slot_rel, lines)
@@ -583,9 +732,10 @@ def _emit_sub_stmts(
     use_slot_rel: bool,
     context_names: set[str],
     lines: list[str],
-    context_param_specs: dict[str, list[tuple[str, int]]] | None = None,
+    context_param_specs: dict[str, list[ParamSpec]] | None = None,
     io: StdIoEmitter | None = None,
     fp: StdFixedPointEmitter | None = None,
+    structs: dict[str, StructDef] | None = None,
 ) -> StdMemEmitter | None:
     sub_block = Block(
         kind=parent_block.kind,
@@ -607,6 +757,7 @@ def _emit_sub_stmts(
         context_param_specs=context_param_specs,
         io=io,
         fp=fp,
+        structs=structs,
     )
 
 
@@ -634,6 +785,7 @@ def _emit_cond_test(
     lines: list[str],
     io: StdIoEmitter | None = None,
     fp: StdFixedPointEmitter | None = None,
+    structs: dict[str, StructDef] | None = None,
 ) -> None:
     lhs_reg = "A"
     _emit_eval_expr(
@@ -648,6 +800,7 @@ def _emit_cond_test(
         live_regs={SLOT_BASE_REG},
         io=io,
         fp=fp,
+        structs=structs,
     )
     tmp_lhs = temps.acquire()
     _emit_store_temp(tmp_lhs, lhs_reg, use_slot_rel, lines)
@@ -665,6 +818,7 @@ def _emit_cond_test(
         live_regs={SLOT_BASE_REG},
         io=io,
         fp=fp,
+        structs=structs,
     )
 
     _emit_load_temp(tmp_lhs, lhs_reg, use_slot_rel, lines)
@@ -682,10 +836,13 @@ def _emit_block_body(
     use_slot_rel: bool,
     context_names: set[str],
     lines: list[str],
-    context_param_specs: dict[str, list[tuple[str, int]]] | None = None,
+    context_param_specs: dict[str, list[ParamSpec]] | None = None,
     io: StdIoEmitter | None = None,
     fp: StdFixedPointEmitter | None = None,
+    structs: dict[str, StructDef] | None = None,
 ) -> StdMemEmitter | None:
+    struct_registry = structs or {}
+
     for stmt in block.stmts:
         if isinstance(stmt, HeapInit):
             if isinstance(stmt.base, str):
@@ -731,6 +888,7 @@ def _emit_block_body(
                 live_regs={SLOT_BASE_REG},
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
             io.emit_prtc(char_reg="A", lines=lines, blocked={SLOT_BASE_REG})
 
@@ -751,6 +909,7 @@ def _emit_block_body(
                 live_regs={SLOT_BASE_REG},
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
             x_slot = temps.acquire()
             _emit_store_temp(x_slot, "A", use_slot_rel, lines)
@@ -767,6 +926,7 @@ def _emit_block_body(
                 live_regs={SLOT_BASE_REG},
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
             y_slot = temps.acquire()
             _emit_store_temp(y_slot, "A", use_slot_rel, lines)
@@ -783,6 +943,7 @@ def _emit_block_body(
                 live_regs={SLOT_BASE_REG},
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
 
             _emit_load_temp(x_slot, "A", use_slot_rel, lines)
@@ -798,10 +959,11 @@ def _emit_block_body(
                 blocked={SLOT_BASE_REG},
             )
 
-        elif isinstance(stmt, IndexAssign):
+        elif isinstance(stmt, FieldAssign):
+            field_idx = _resolve_field_index(stmt.target, stmt.field, symbols, struct_registry)
             _emit_compute_index_addr_in_i(
                 base_name=stmt.target,
-                index_expr=stmt.index,
+                index_expr=field_idx,
                 symbols=symbols,
                 heap=heap,
                 temps=temps,
@@ -810,6 +972,7 @@ def _emit_block_body(
                 lines=lines,
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
             _emit_save_reg(src_reg="I", save_reg="Y", forbidden={SLOT_BASE_REG}, lines=lines)
             _emit_eval_expr(
@@ -824,22 +987,64 @@ def _emit_block_body(
                 lines=lines,
                 io=io,
                 fp=fp,
+                structs=struct_registry,
+            )
+            _emit_restore_reg(dst_reg="I", save_reg="Y", lines=lines)
+            lines.append("STX A 0")
+
+        elif isinstance(stmt, IndexAssign):
+            _emit_compute_index_addr_in_i(
+                base_name=stmt.target,
+                index_expr=stmt.index,
+                symbols=symbols,
+                heap=heap,
+                temps=temps,
+                use_slot_rel=use_slot_rel,
+                live_regs={SLOT_BASE_REG},
+                lines=lines,
+                io=io,
+                fp=fp,
+                structs=struct_registry,
+            )
+            _emit_save_reg(src_reg="I", save_reg="Y", forbidden={SLOT_BASE_REG}, lines=lines)
+            _emit_eval_expr(
+                stmt.value,
+                target_reg="A",
+                scratch_reg="B",
+                symbols=symbols,
+                heap=heap,
+                temps=temps,
+                use_slot_rel=use_slot_rel,
+                live_regs={SLOT_BASE_REG, "I", "Y"},
+                lines=lines,
+                io=io,
+                fp=fp,
+                structs=struct_registry,
             )
             _emit_restore_reg(dst_reg="I", save_reg="Y", lines=lines)
             lines.append("STX A 0")
 
         elif isinstance(stmt, Assign):
             target_entry = symbols.get(stmt.target)
-            if isinstance(stmt.value, Alloc):
+            if isinstance(stmt.value, NewExpr):
+                if stmt.value.struct_name not in struct_registry:
+                    raise NameError(f"Onbekende STRUCT '{stmt.value.struct_name}'")
                 target_entry.kind = "pointer"
                 target_entry.payload_offset = HEAP_HEADER_SIZE
+                target_entry.struct_type = stmt.value.struct_name
+            elif isinstance(stmt.value, Alloc):
+                target_entry.kind = "pointer"
+                target_entry.payload_offset = HEAP_HEADER_SIZE
+                target_entry.struct_type = None
             elif isinstance(stmt.value, str):
                 src_entry = symbols.get(stmt.value)
                 target_entry.kind = src_entry.kind
                 target_entry.payload_offset = src_entry.payload_offset
-            elif isinstance(stmt.value, (int, KeyRead, ToFp, FromFp, MulFp, DivFp)):
+                target_entry.struct_type = src_entry.struct_type
+            elif isinstance(stmt.value, (int, KeyRead, FieldRead, ToFp, FromFp, MulFp, DivFp)):
                 target_entry.kind = "scalar"
                 target_entry.payload_offset = 0
+                target_entry.struct_type = None
 
             _emit_eval_expr(
                 stmt.value,
@@ -852,6 +1057,7 @@ def _emit_block_body(
                 lines=lines,
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
             if target_entry.segment == "PRIVATE" and target_entry.slot_offset is not None:
                 _emit_store_slot_var(target_entry, "A", lines)
@@ -865,7 +1071,9 @@ def _emit_block_body(
 
             arg_entry = symbols.get(stmt.arg)
             if context_param_specs is not None:
-                context_param_specs[stmt.name] = [(arg_entry.kind, arg_entry.payload_offset)]
+                context_param_specs[stmt.name] = [
+                    (arg_entry.kind, arg_entry.payload_offset, arg_entry.struct_type)
+                ]
 
             if arg_entry.segment == "PRIVATE" and arg_entry.slot_offset is not None:
                 _emit_load_slot_var(arg_entry, "Z", lines)
@@ -896,7 +1104,15 @@ def _emit_block_body(
             false_target = else_label if stmt.else_body else end_label
 
             _emit_cond_test(
-                stmt.cond, symbols, heap, temps, use_slot_rel, lines, io=io, fp=fp
+                stmt.cond,
+                symbols,
+                heap,
+                temps,
+                use_slot_rel,
+                lines,
+                io=io,
+                fp=fp,
+                structs=struct_registry,
             )
             lines.append(f"JMPF {false_target}")
 
@@ -914,6 +1130,7 @@ def _emit_block_body(
                 context_param_specs,
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
 
             if stmt.else_body:
@@ -933,6 +1150,7 @@ def _emit_block_body(
                     context_param_specs,
                     io=io,
                     fp=fp,
+                    structs=struct_registry,
                 )
 
             lines.append(f"{end_label}:")
@@ -954,6 +1172,7 @@ def _emit_block_body(
                 live_regs={SLOT_BASE_REG},
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
             cnt_slot = temps.acquire()
             _emit_store_temp(cnt_slot, "A", use_slot_rel, lines)
@@ -977,6 +1196,7 @@ def _emit_block_body(
                 context_param_specs,
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
 
             _emit_load_temp(cnt_slot, "A", use_slot_rel, lines)
@@ -1005,10 +1225,19 @@ def _emit_block_body(
                 context_param_specs,
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
 
             _emit_cond_test(
-                stmt.cond, symbols, heap, temps, use_slot_rel, lines, io=io, fp=fp
+                stmt.cond,
+                symbols,
+                heap,
+                temps,
+                use_slot_rel,
+                lines,
+                io=io,
+                fp=fp,
+                structs=struct_registry,
             )
             lines.append(f"JMPF {start_label}")
 
@@ -1028,6 +1257,7 @@ def _emit_block_body(
                 live_regs={SLOT_BASE_REG},
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
             val_slot = temps.acquire()
             _emit_store_temp(val_slot, "A", use_slot_rel, lines)
@@ -1051,6 +1281,7 @@ def _emit_block_body(
                         live_regs={SLOT_BASE_REG, "A"},
                         io=io,
                         fp=fp,
+                        structs=struct_registry,
                     )
                     lines.append("TSTE A B")
                     lines.append(f"JMPF {skip_label}")
@@ -1068,6 +1299,7 @@ def _emit_block_body(
                         context_param_specs,
                         io=io,
                         fp=fp,
+                        structs=struct_registry,
                     )
                     lines.append(f"JMP {end_label}")
                     lines.append(f"{skip_label}:")
@@ -1087,6 +1319,7 @@ def _emit_block_body(
                         live_regs={SLOT_BASE_REG, "A"},
                         io=io,
                         fp=fp,
+                        structs=struct_registry,
                     )
                     _emit_compare_regs(arm.op, "A", "B", lines)
                     lines.append(f"JMPF {skip_label}")
@@ -1104,6 +1337,7 @@ def _emit_block_body(
                         context_param_specs,
                         io=io,
                         fp=fp,
+                        structs=struct_registry,
                     )
                     lines.append(f"{skip_label}:")
 
@@ -1123,6 +1357,7 @@ def _emit_block_body(
                         context_param_specs,
                         io=io,
                         fp=fp,
+                        structs=struct_registry,
                     )
 
             temps.release(val_slot)
@@ -1151,6 +1386,7 @@ def _emit_block_body(
                 lines=lines,
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
             lines.append(f"STO A {poke_addr}")
 
@@ -1168,6 +1404,7 @@ def _emit_block_body(
                 lines=lines,
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
             heap.emit_free(ptr_reg="B", lines=lines)
 
@@ -1216,6 +1453,7 @@ def _emit_block_body(
                 context_param_specs=context_param_specs,
                 io=io,
                 fp=fp,
+                structs=struct_registry,
             )
 
             lines.append(f"{unlock_label}:")
@@ -1235,8 +1473,9 @@ def _emit_context_block(
     next_shared_addr: int,
     heap: StdMemEmitter | None,
     lines: list[str],
-    param_specs: list[tuple[str, int]] | None = None,
+    param_specs: list[ParamSpec] | None = None,
     fp: StdFixedPointEmitter | None = None,
+    structs: dict[str, StructDef] | None = None,
 ) -> int:
     ctx_name = ctx.name or "anon_context"
     label = f"_ctx_{ctx_name}:"
@@ -1244,6 +1483,9 @@ def _emit_context_block(
     lines.append(f"; --- CONTEXT {ctx_name} ---")
     lines.append(label)
     _emit_init_all_registers(lines, exclude={"Z"})
+
+    ctx_structs = dict(structs or {})
+    _register_structs_from_block(ctx, ctx_structs)
 
     # Claim PRIVATE slot: A = slot_base, B = slot_nr
     slot_emitter.emit_slot_claim(out_base_reg="A", out_slot_reg="B", lines=lines)
@@ -1256,7 +1498,7 @@ def _emit_context_block(
     ctx_symbols = SymbolTable()
     next_slot_offset = SLOT_BODY_OFFSET
 
-    # Parameter (bijv. invoer) wordt op basis van aanroep-metadata in slot opgenomen
+    # Parameter (bijv. invoer of struct-contract) wordt op basis van aanroep-metadata in slot opgenomen
     param_names = list(ctx.params)
     specs = param_specs or []
     for idx, p_name in enumerate(param_names):
@@ -1264,7 +1506,7 @@ def _emit_context_block(
             raise MemoryError(
                 f"POOL-limiet ({layout.pool_size}) overschreden bij parameter '{p_name}' in CONTEXT '{ctx_name}'"
             )
-        p_kind, p_offset = specs[idx] if idx < len(specs) else ("scalar", 0)
+        p_kind, p_offset, p_struct = specs[idx] if idx < len(specs) else ("scalar", 0, None)
         p_entry = ctx_symbols.declare(
             name=p_name,
             slot_offset=next_slot_offset,
@@ -1272,6 +1514,7 @@ def _emit_context_block(
             segment="PRIVATE",
             kind=p_kind,
             payload_offset=p_offset,
+            struct_type=p_struct,
         )
         next_slot_offset += 1
         _emit_store_slot_var(p_entry, "Z", lines)
@@ -1332,6 +1575,7 @@ def _emit_context_block(
         lines=lines,
         io=None,
         fp=fp,
+        structs=ctx_structs,
     )
 
     # Haal slot_nr op uit slot_base + 1, geef slot vrij en sluit context af
@@ -1354,6 +1598,9 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
     raw_scale = getattr(program.map_config, "scale", None)
     fp_scale = StdFixedPointEmitter.DEFAULT_SCALE if raw_scale is None else raw_scale
     fp = StdFixedPointEmitter(scale=fp_scale)
+
+    structs: dict[str, StructDef] = {}
+    _register_structs_from_block(cpu0, structs)
 
     symbols = SymbolTable()
     heap: StdMemEmitter | None = None
@@ -1420,7 +1667,7 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
         b.name for b in program.blocks if b.kind == "CONTEXT" and b.name is not None
     }
 
-    context_param_specs: dict[str, list[tuple[str, int]]] = {}
+    context_param_specs: dict[str, list[ParamSpec]] = {}
 
     # 2. CPU0 statements genereren
     heap = _emit_block_body(
@@ -1436,6 +1683,7 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
         context_param_specs=context_param_specs,
         io=io,
         fp=fp,
+        structs=structs,
     )
 
     sync_label = f"_allsync_{len(lines)}"
@@ -1458,6 +1706,7 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
                 lines=lines,
                 param_specs=context_param_specs.get(ctx_name, []),
                 fp=fp,
+                structs=structs,
             )
 
     return "\n".join(lines), symbols

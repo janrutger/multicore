@@ -27,6 +27,23 @@ class StructDef:
     name: str
     fields: list[StructField] = field(default_factory=list)
 
+@dataclass
+class NewExpr:
+    struct_name: str
+
+
+@dataclass
+class FieldRead:
+    base: str
+    field: str
+
+
+@dataclass
+class FieldAssign:
+    target: str
+    field: str
+    value: object
+
 
 @dataclass
 class VarDecl:
@@ -259,6 +276,15 @@ class SternTransformer(Transformer):
         name, *fields = items
         return StructDef(name=name, fields=fields)
 
+    def new_expr(self, items):
+        return NewExpr(struct_name=str(items[0]))
+
+    def field_read(self, items):
+        return FieldRead(base=str(items[0]), field=str(items[1]))
+
+    def field_assign(self, items):
+        return FieldAssign(target=str(items[0]), field=str(items[1]), value=items[2])
+
     def scalar_decl(self, items):
         name = items[0]
         if len(items) >= 3 and items[1] == "-" and isinstance(items[2], int):
@@ -408,6 +434,7 @@ class SternTransformer(Transformer):
                 item,
                 (
                     Assign,
+                    FieldAssign, 
                     IndexAssign,
                     Poke,
                     Free,
