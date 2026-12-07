@@ -13,6 +13,7 @@ class MapConfig:
     uses: list[list[str]] = field(default_factory=list)
     memory: list[MemoryEntry] = field(default_factory=list)
     pool: int | None = None
+    scale: int | None = None
 
 
 @dataclass
@@ -78,6 +79,28 @@ class IndexAssign:
 @dataclass
 class BinOp:
     op: str
+    left: object
+    right: object
+
+
+@dataclass
+class ToFp:
+    value: object
+
+
+@dataclass
+class FromFp:
+    value: object
+
+
+@dataclass
+class MulFp:
+    left: object
+    right: object
+
+
+@dataclass
+class DivFp:
     left: object
     right: object
 
@@ -208,6 +231,9 @@ class SternTransformer(Transformer):
     def pool_stmt(self, items):
         return ("POOL", items[0])
 
+    def scale_stmt(self, items):
+        return ("SCALE", items[0])
+
     def context_call(self, items):
         name, arg = items
         return ContextCall(name=str(name), arg=str(arg))
@@ -221,6 +247,8 @@ class SternTransformer(Transformer):
                 cfg.uses.append(item)
             elif isinstance(item, tuple) and item[0] == "POOL":
                 cfg.pool = item[1]
+            elif isinstance(item, tuple) and item[0] == "SCALE":
+                cfg.scale = item[1]
         return cfg
 
     def struct_field(self, items):
@@ -233,8 +261,12 @@ class SternTransformer(Transformer):
 
     def scalar_decl(self, items):
         name = items[0]
-        target = items[1]
-        array_size = items[2] if len(items) > 2 else None
+        if len(items) >= 3 and items[1] == "-" and isinstance(items[2], int):
+            target = -items[2]
+            array_size = items[3] if len(items) > 3 else None
+        else:
+            target = items[1]
+            array_size = items[2] if len(items) > 2 else None
         return VarDecl(name=name, target=target, array_size=array_size)
 
     def atomic_stmt(self, items):
@@ -281,6 +313,24 @@ class SternTransformer(Transformer):
 
     def mod(self, items):
         return BinOp("%", items[0], items[1])
+
+    def to_fp(self, items):
+        return ToFp(value=items[0])
+
+    def from_fp(self, items):
+        return FromFp(value=items[0])
+
+    def mul_fp(self, items):
+        return MulFp(left=items[0], right=items[1])
+
+    def div_fp(self, items):
+        return DivFp(left=items[0], right=items[1])
+
+    def neg(self, items):
+        val = items[0]
+        if isinstance(val, int):
+            return -val
+        return BinOp("-", 0, val)
 
     def cond_eq(self, items):
         return Cond("==", items[0], items[1])

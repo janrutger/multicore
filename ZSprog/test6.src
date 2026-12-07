@@ -1,0 +1,90 @@
+MAP {
+    # USE std_io
+    POOL 160
+
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        heap_buf[64]
+        rekening(0)
+        eindsaldo(0)
+        klaar_stand(0)
+    }
+
+    HEAP(heap_buf, 64)
+    rekening = ALLOC(2)
+
+    # rekening[0] = saldo (start 1000), rekening[1] = aantal voltooide workers (0)
+    rekening[0] = 1000
+    rekening[1] = 0
+
+    # Start 4 gelijktijdige workers (2 stortingen, 2 opnames)
+    stort_worker rekening
+    opname_worker rekening
+    stort_worker rekening
+    opname_worker rekening
+
+    # Wacht tot alle 4 workers rekening[1] hebben opgehoogd
+    REPEAT UNTIL (klaar_stand == 4) {
+        klaar_stand = rekening[1]
+    }
+
+    eindsaldo = rekening[0]
+
+    # Verwacht eindsaldo: 1000 + 2*(50*10) - 2*(50*5) = 1500
+    IF (eindsaldo == 1500) {
+        PRTC(79)
+    } ELSE {
+        PRTC(70)
+    }
+
+    FREE(rekening)
+}
+
+CONTEXT stort_worker(acc) {
+    DECLARE {
+        saldo(0)
+        done(0)
+    }
+
+    REPEAT TIMES 50 {
+        ATOMIC acc {
+            saldo = acc[0]
+            saldo = saldo + 10
+            acc[0] = saldo
+        }
+    }
+
+    ATOMIC acc {
+        done = acc[1]
+        done = done + 1
+        acc[1] = done
+    }
+}
+
+CONTEXT opname_worker(acc) {
+    DECLARE {
+        saldo(0)
+        done(0)
+    }
+
+    REPEAT TIMES 50 {
+        ATOMIC acc {
+            saldo = acc[0]
+            saldo = saldo - 5
+            acc[0] = saldo
+        }
+    }
+
+    ATOMIC acc {
+        done = acc[1]
+        done = done + 1
+        acc[1] = done
+    }
+}

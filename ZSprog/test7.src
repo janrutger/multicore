@@ -1,0 +1,55 @@
+MAP {
+    USE std_io, std_fixedpoint
+    SCALE 1000
+    POOL 160
+
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        a(0)
+        b(0)
+        q(0)
+        prod(0)
+        neg_sq(0)
+        round_up(0)
+        round_dn(0)
+    }
+
+    a = toFP(3)
+    b = toFP(4)
+
+    # 3 / 4 op schaal 1000 -> 750
+    q = divFP(a, b)
+
+    # 0.75 * 2.0 = 1.5 -> 1500 op schaal 1000
+    prod = mulFP(q, toFP(2))
+
+    # (-0.5) * (-0.5) = 0.25 -> 250 op schaal 1000
+    neg_sq = mulFP(-500, -500)
+
+    # Afronding testen: 1500 -> (1500 + 500) / 1000 = 2; 1250 -> (1250 + 500) / 1000 = 1
+    round_up = fromFP(prod)
+    round_dn = fromFP(1250)
+
+    IF (round_up == 2) {
+        IF (round_dn == 1) {
+            PRTC(79)
+        } ELSE {
+            PRTC(69)
+        }
+    } ELSE {
+        PRTC(69)
+    }
+
+    POKE(1024, q)
+    POKE(1025, prod)
+    POKE(1026, neg_sq)
+    POKE(1027, round_up)
+    POKE(1028, round_dn)
+}

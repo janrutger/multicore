@@ -8,6 +8,10 @@ from transformer import (
     IndexRead,
     Poke,
     BinOp,
+    ToFp,
+    FromFp,
+    MulFp,
+    DivFp,
     Alloc,
     Free,
     HeapInit,
@@ -28,6 +32,7 @@ from transformer import (
 from assemblerV3 import assemble
 from std_mem import StdMemEmitter, PrivateSlotEmitter
 from std_io import StdIoEmitter
+from std_fixpoint import StdFixedPointEmitter
 
 ALL_REGS = ("I", "A", "B", "C", "K", "L", "M", "X", "Y", "Z")
 SLOT_BASE_REG = "X"
@@ -266,6 +271,7 @@ def _emit_compute_index_addr_in_i(
     lines: list[str],
     live_regs: set[str] | None = None,
     io: StdIoEmitter | None = None,
+    fp: StdFixedPointEmitter | None = None,
 ) -> None:
     entry = symbols.get(base_name)
     if entry.kind in ("block", "pointer"):
@@ -290,7 +296,7 @@ def _emit_compute_index_addr_in_i(
         lines.append(f"LDI {offset_reg} {entry.payload_offset}")
         lines.append(f"ADD I {offset_reg}")
 
-    need_save_i = isinstance(index_expr, (BinOp, IndexRead, Alloc, KeyRead))
+    need_save_i = isinstance(index_expr, (BinOp, IndexRead, Alloc, KeyRead, ToFp, FromFp, MulFp, DivFp))
     saved_i_slot: int | None = None
     if need_save_i:
         saved_i_slot = temps.acquire()
@@ -310,6 +316,7 @@ def _emit_compute_index_addr_in_i(
         use_slot_rel=use_slot_rel,
         lines=lines,
         io=io,
+        fp=fp,
     )
 
     if saved_i_slot is not None:
@@ -329,6 +336,7 @@ def _emit_load_into_reg(
     lines: list[str],
     live_regs: set[str] | None = None,
     io: StdIoEmitter | None = None,
+    fp: StdFixedPointEmitter | None = None,
 ) -> None:
     active_live = {SLOT_BASE_REG, reg} | (live_regs or set())
 
@@ -357,6 +365,7 @@ def _emit_load_into_reg(
             lines,
             live_regs=active_live | {size_target},
             io=io,
+            fp=fp,
         )
         heap.emit_alloc(size_reg=size_target, out_reg=reg, lines=lines)
     elif isinstance(operand, KeyRead):
@@ -374,8 +383,23 @@ def _emit_load_into_reg(
             lines=lines,
             live_regs=active_live,
             io=io,
+            fp=fp,
         )
         lines.append(f"LDX {reg} 0")
+    elif isinstance(operand, (ToFp, FromFp, MulFp, DivFp)):
+        _emit_eval_expr(
+            operand,
+            target_reg=reg,
+            scratch_reg=_pick_distinct_reg("B", active_live),
+            symbols=symbols,
+            heap=heap,
+            temps=temps,
+            use_slot_rel=use_slot_rel,
+            lines=lines,
+            live_regs=active_live,
+            io=io,
+            fp=fp,
+        )
     else:
         raise ValueError(f"Onbekende of nog niet ondersteunde operand: {operand!r}")
 
@@ -391,22 +415,108 @@ def _emit_eval_expr(
     lines: list[str],
     live_regs: set[str] | None = None,
     io: StdIoEmitter | None = None,
+    fp: StdFixedPointEmitter | None = None,
 ) -> None:
     active_live = {SLOT_BASE_REG} | (live_regs or set())
 
-    if isinstance(expr, (int, str, Alloc, IndexRead, KeyRead)):
-        _emit_load_into_reg(
-            expr,
-            target_reg,
-            symbols,
-            heap,
-            temps,
-            use_slot_rel,
-            lines,
-            live_regs=active_live,
-            io=io,
-        )
-        return
+    if isinstance(expr, (int, str, Alloc, IndexRead, KeyRead, ToFp, FromFp, MulFp, DivFp)):
+        if isinstance(expr, (int, str, Alloc, IndexRead, KeyRead)):
+            _emit_load_into_reg(
+                expr,
+                target_reg,
+                symbols,
+                heap,
+                temps,
+                use_slot_rel,
+                lines,
+                live_regs=active_live,
+                io=io,
+                fp=fp,
+            )
+            return
+
+        if isinstance(expr, ToFp):
+            if fp is None:
+                raise RuntimeError("toFP vereist een actieve StdFixedPointEmitter")
+            _emit_eval_expr(
+                expr.value,
+                target_reg=target_reg,
+                scratch_reg=scratch_reg,
+                symbols=symbols,
+                heap=heap,
+                temps=temps,
+                use_slot_rel=use_slot_rel,
+                lines=lines,
+                live_regs=active_live,
+                io=io,
+                fp=fp,
+            )
+            fp.emit_to_fp(val_reg=target_reg, lines=lines)
+            return
+
+        if isinstance(expr, FromFp):
+            if fp is None:
+                raise RuntimeError("fromFP vereist een actieve StdFixedPointEmitter")
+            _emit_eval_expr(
+                expr.value,
+                target_reg=target_reg,
+                scratch_reg=scratch_reg,
+                symbols=symbols,
+                heap=heap,
+                temps=temps,
+                use_slot_rel=use_slot_rel,
+                lines=lines,
+                live_regs=active_live,
+                io=io,
+                fp=fp,
+            )
+            fp.emit_from_fp(val_reg=target_reg, lines=lines)
+            return
+
+        if isinstance(expr, (MulFp, DivFp)):
+            if fp is None:
+                raise RuntimeError("mulFP/divFP vereist een actieve StdFixedPointEmitter")
+            _emit_eval_expr(
+                expr.left,
+                target_reg=target_reg,
+                scratch_reg=scratch_reg,
+                symbols=symbols,
+                heap=heap,
+                temps=temps,
+                use_slot_rel=use_slot_rel,
+                lines=lines,
+                live_regs=active_live,
+                io=io,
+                fp=fp,
+            )
+            tmp_left = temps.acquire()
+            _emit_store_temp(tmp_left, target_reg, use_slot_rel, lines)
+
+            rhs_live = active_live | {target_reg}
+            rhs_reg = _pick_distinct_reg(scratch_reg, rhs_live)
+            rhs_scratch = _pick_distinct_reg(scratch_reg, rhs_live, {rhs_reg})
+            _emit_eval_expr(
+                expr.right,
+                target_reg=rhs_reg,
+                scratch_reg=rhs_scratch,
+                symbols=symbols,
+                heap=heap,
+                temps=temps,
+                use_slot_rel=use_slot_rel,
+                lines=lines,
+                live_regs=rhs_live | {rhs_reg},
+                io=io,
+                fp=fp,
+            )
+
+            _emit_load_temp(tmp_left, target_reg, use_slot_rel, lines)
+            temps.release(tmp_left)
+
+            if isinstance(expr, MulFp):
+                fp.emit_mul_fp(lhs_reg=target_reg, rhs_reg=rhs_reg, lines=lines)
+            else:
+                fp.emit_div_fp(lhs_reg=target_reg, rhs_reg=rhs_reg, lines=lines)
+            return
 
     if isinstance(expr, BinOp):
         _emit_eval_expr(
@@ -420,6 +530,7 @@ def _emit_eval_expr(
             lines,
             live_regs=active_live,
             io=io,
+            fp=fp,
         )
         tmp_left = temps.acquire()
         _emit_store_temp(tmp_left, target_reg, use_slot_rel, lines)
@@ -438,6 +549,7 @@ def _emit_eval_expr(
             lines,
             live_regs=rhs_live | {rhs_reg},
             io=io,
+            fp=fp,
         )
 
         _emit_load_temp(tmp_left, target_reg, use_slot_rel, lines)
@@ -473,6 +585,7 @@ def _emit_sub_stmts(
     lines: list[str],
     context_param_specs: dict[str, list[tuple[str, int]]] | None = None,
     io: StdIoEmitter | None = None,
+    fp: StdFixedPointEmitter | None = None,
 ) -> StdMemEmitter | None:
     sub_block = Block(
         kind=parent_block.kind,
@@ -493,6 +606,7 @@ def _emit_sub_stmts(
         lines=lines,
         context_param_specs=context_param_specs,
         io=io,
+        fp=fp,
     )
 
 
@@ -519,6 +633,7 @@ def _emit_cond_test(
     use_slot_rel: bool,
     lines: list[str],
     io: StdIoEmitter | None = None,
+    fp: StdFixedPointEmitter | None = None,
 ) -> None:
     lhs_reg = "A"
     _emit_eval_expr(
@@ -532,6 +647,7 @@ def _emit_cond_test(
         lines=lines,
         live_regs={SLOT_BASE_REG},
         io=io,
+        fp=fp,
     )
     tmp_lhs = temps.acquire()
     _emit_store_temp(tmp_lhs, lhs_reg, use_slot_rel, lines)
@@ -548,6 +664,7 @@ def _emit_cond_test(
         lines=lines,
         live_regs={SLOT_BASE_REG},
         io=io,
+        fp=fp,
     )
 
     _emit_load_temp(tmp_lhs, lhs_reg, use_slot_rel, lines)
@@ -567,6 +684,7 @@ def _emit_block_body(
     lines: list[str],
     context_param_specs: dict[str, list[tuple[str, int]]] | None = None,
     io: StdIoEmitter | None = None,
+    fp: StdFixedPointEmitter | None = None,
 ) -> StdMemEmitter | None:
     for stmt in block.stmts:
         if isinstance(stmt, HeapInit):
@@ -612,6 +730,7 @@ def _emit_block_body(
                 lines=lines,
                 live_regs={SLOT_BASE_REG},
                 io=io,
+                fp=fp,
             )
             io.emit_prtc(char_reg="A", lines=lines, blocked={SLOT_BASE_REG})
 
@@ -631,6 +750,7 @@ def _emit_block_body(
                 lines=lines,
                 live_regs={SLOT_BASE_REG},
                 io=io,
+                fp=fp,
             )
             x_slot = temps.acquire()
             _emit_store_temp(x_slot, "A", use_slot_rel, lines)
@@ -646,6 +766,7 @@ def _emit_block_body(
                 lines=lines,
                 live_regs={SLOT_BASE_REG},
                 io=io,
+                fp=fp,
             )
             y_slot = temps.acquire()
             _emit_store_temp(y_slot, "A", use_slot_rel, lines)
@@ -661,6 +782,7 @@ def _emit_block_body(
                 lines=lines,
                 live_regs={SLOT_BASE_REG},
                 io=io,
+                fp=fp,
             )
 
             _emit_load_temp(x_slot, "A", use_slot_rel, lines)
@@ -687,6 +809,7 @@ def _emit_block_body(
                 live_regs={SLOT_BASE_REG},
                 lines=lines,
                 io=io,
+                fp=fp,
             )
             _emit_save_reg(src_reg="I", save_reg="Y", forbidden={SLOT_BASE_REG}, lines=lines)
             _emit_eval_expr(
@@ -700,6 +823,7 @@ def _emit_block_body(
                 live_regs={SLOT_BASE_REG, "I", "Y"},
                 lines=lines,
                 io=io,
+                fp=fp,
             )
             _emit_restore_reg(dst_reg="I", save_reg="Y", lines=lines)
             lines.append("STX A 0")
@@ -713,7 +837,7 @@ def _emit_block_body(
                 src_entry = symbols.get(stmt.value)
                 target_entry.kind = src_entry.kind
                 target_entry.payload_offset = src_entry.payload_offset
-            elif isinstance(stmt.value, (int, KeyRead)):
+            elif isinstance(stmt.value, (int, KeyRead, ToFp, FromFp, MulFp, DivFp)):
                 target_entry.kind = "scalar"
                 target_entry.payload_offset = 0
 
@@ -727,6 +851,7 @@ def _emit_block_body(
                 use_slot_rel=use_slot_rel,
                 lines=lines,
                 io=io,
+                fp=fp,
             )
             if target_entry.segment == "PRIVATE" and target_entry.slot_offset is not None:
                 _emit_store_slot_var(target_entry, "A", lines)
@@ -771,7 +896,7 @@ def _emit_block_body(
             false_target = else_label if stmt.else_body else end_label
 
             _emit_cond_test(
-                stmt.cond, symbols, heap, temps, use_slot_rel, lines, io=io
+                stmt.cond, symbols, heap, temps, use_slot_rel, lines, io=io, fp=fp
             )
             lines.append(f"JMPF {false_target}")
 
@@ -788,6 +913,7 @@ def _emit_block_body(
                 lines,
                 context_param_specs,
                 io=io,
+                fp=fp,
             )
 
             if stmt.else_body:
@@ -806,6 +932,7 @@ def _emit_block_body(
                     lines,
                     context_param_specs,
                     io=io,
+                    fp=fp,
                 )
 
             lines.append(f"{end_label}:")
@@ -826,6 +953,7 @@ def _emit_block_body(
                 lines=lines,
                 live_regs={SLOT_BASE_REG},
                 io=io,
+                fp=fp,
             )
             cnt_slot = temps.acquire()
             _emit_store_temp(cnt_slot, "A", use_slot_rel, lines)
@@ -848,6 +976,7 @@ def _emit_block_body(
                 lines,
                 context_param_specs,
                 io=io,
+                fp=fp,
             )
 
             _emit_load_temp(cnt_slot, "A", use_slot_rel, lines)
@@ -875,10 +1004,11 @@ def _emit_block_body(
                 lines,
                 context_param_specs,
                 io=io,
+                fp=fp,
             )
 
             _emit_cond_test(
-                stmt.cond, symbols, heap, temps, use_slot_rel, lines, io=io
+                stmt.cond, symbols, heap, temps, use_slot_rel, lines, io=io, fp=fp
             )
             lines.append(f"JMPF {start_label}")
 
@@ -897,6 +1027,7 @@ def _emit_block_body(
                 lines=lines,
                 live_regs={SLOT_BASE_REG},
                 io=io,
+                fp=fp,
             )
             val_slot = temps.acquire()
             _emit_store_temp(val_slot, "A", use_slot_rel, lines)
@@ -919,6 +1050,7 @@ def _emit_block_body(
                         lines=lines,
                         live_regs={SLOT_BASE_REG, "A"},
                         io=io,
+                        fp=fp,
                     )
                     lines.append("TSTE A B")
                     lines.append(f"JMPF {skip_label}")
@@ -935,6 +1067,7 @@ def _emit_block_body(
                         lines,
                         context_param_specs,
                         io=io,
+                        fp=fp,
                     )
                     lines.append(f"JMP {end_label}")
                     lines.append(f"{skip_label}:")
@@ -953,6 +1086,7 @@ def _emit_block_body(
                         lines=lines,
                         live_regs={SLOT_BASE_REG, "A"},
                         io=io,
+                        fp=fp,
                     )
                     _emit_compare_regs(arm.op, "A", "B", lines)
                     lines.append(f"JMPF {skip_label}")
@@ -969,6 +1103,7 @@ def _emit_block_body(
                         lines,
                         context_param_specs,
                         io=io,
+                        fp=fp,
                     )
                     lines.append(f"{skip_label}:")
 
@@ -987,6 +1122,7 @@ def _emit_block_body(
                         lines,
                         context_param_specs,
                         io=io,
+                        fp=fp,
                     )
 
             temps.release(val_slot)
@@ -1014,6 +1150,7 @@ def _emit_block_body(
                 use_slot_rel=use_slot_rel,
                 lines=lines,
                 io=io,
+                fp=fp,
             )
             lines.append(f"STO A {poke_addr}")
 
@@ -1030,6 +1167,7 @@ def _emit_block_body(
                 use_slot_rel=use_slot_rel,
                 lines=lines,
                 io=io,
+                fp=fp,
             )
             heap.emit_free(ptr_reg="B", lines=lines)
 
@@ -1077,6 +1215,7 @@ def _emit_block_body(
                 lines=lines,
                 context_param_specs=context_param_specs,
                 io=io,
+                fp=fp,
             )
 
             lines.append(f"{unlock_label}:")
@@ -1097,6 +1236,7 @@ def _emit_context_block(
     heap: StdMemEmitter | None,
     lines: list[str],
     param_specs: list[tuple[str, int]] | None = None,
+    fp: StdFixedPointEmitter | None = None,
 ) -> int:
     ctx_name = ctx.name or "anon_context"
     label = f"_ctx_{ctx_name}:"
@@ -1191,6 +1331,7 @@ def _emit_context_block(
         context_names=set(),
         lines=lines,
         io=None,
+        fp=fp,
     )
 
     # Haal slot_nr op uit slot_base + 1, geef slot vrij en sluit context af
@@ -1209,6 +1350,10 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
     shared_start, shared_end, priv_start, priv_end = _resolve_memory_bounds(program)
     layout = _build_slot_layout(program, priv_start, priv_end)
     cpu0_slot_base, pool_limit_addr = layout.slot_bounds(0)
+
+    raw_scale = getattr(program.map_config, "scale", None)
+    fp_scale = StdFixedPointEmitter.DEFAULT_SCALE if raw_scale is None else raw_scale
+    fp = StdFixedPointEmitter(scale=fp_scale)
 
     symbols = SymbolTable()
     heap: StdMemEmitter | None = None
@@ -1290,6 +1435,7 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
         lines=lines,
         context_param_specs=context_param_specs,
         io=io,
+        fp=fp,
     )
 
     sync_label = f"_allsync_{len(lines)}"
@@ -1311,6 +1457,7 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
                 heap=heap,
                 lines=lines,
                 param_specs=context_param_specs.get(ctx_name, []),
+                fp=fp,
             )
 
     return "\n".join(lines), symbols

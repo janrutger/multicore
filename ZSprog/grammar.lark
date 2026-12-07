@@ -2,8 +2,9 @@ start: nl? program nl?
 
 program: map_block nl cpu0_block (nl (context_block | remote_block))*
 
-map_block: "MAP" "{" nl ((use_stmt | memory_block | pool_stmt) nl)* "}"
+map_block: "MAP" "{" nl ((use_stmt | memory_block | pool_stmt | scale_stmt) nl)* "}"
 pool_stmt: "POOL" NUMBER
+scale_stmt: "SCALE" NUMBER
 memory_block: "MEMORY" "{" nl (memory_entry nl)* "}"
 memory_entry: IDENTIFIER NUMBER
 use_stmt: "USE" IDENTIFIER ("," IDENTIFIER)*
@@ -25,6 +26,7 @@ var_decl: IDENTIFIER "(" expr ("[" expr "]")? ")"   -> scalar_decl
         | IDENTIFIER "[" expr "]"                    -> block_decl
 
 ?expr: NUMBER
+     | "-" NUMBER
      | IDENTIFIER
 
 
@@ -38,8 +40,13 @@ var_decl: IDENTIFIER "(" expr ("[" expr "]")? ")"   -> scalar_decl
          | term
 
 ?term: NUMBER
-     | "KEY"                        -> key_read
-     | IDENTIFIER "[" math_expr "]" -> index_read
+     | "-" term                                 -> neg
+     | "KEY"                                    -> key_read
+     | "toFP" "(" math_expr ")"                 -> to_fp
+     | "fromFP" "(" math_expr ")"               -> from_fp
+     | "mulFP" "(" math_expr "," math_expr ")"  -> mul_fp
+     | "divFP" "(" math_expr "," math_expr ")"  -> div_fp
+     | IDENTIFIER "[" math_expr "]"             -> index_read
      | IDENTIFIER
      | alloc_expr
      | "(" math_expr ")"
@@ -65,7 +72,7 @@ alloc_expr: "ALLOC" "(" math_expr ")"
      | math_expr ">"  math_expr   -> cond_gt
      | math_expr "<"  math_expr   -> cond_lt
 
-if_stmt: "IF" "(" cond ")" then_block (nl? else_block)?
+if_stmt: "IF" "(" cond ")" then_block else_block?
 then_block: "{" nl? (stmt (nl stmt)*)? nl? "}"
 else_block: "ELSE" "{" nl? (stmt (nl stmt)*)? nl? "}"
 
