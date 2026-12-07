@@ -63,6 +63,10 @@ class ContextCall:
     name: str
     arg: str
 
+@dataclass
+class SyncStmt:
+    body: list[object] = field(default_factory=list)
+
 
 @dataclass
 class HeapInit:
@@ -255,6 +259,10 @@ class SternTransformer(Transformer):
         name, arg = items
         return ContextCall(name=str(name), arg=str(arg))
 
+    def sync_stmt(self, items):
+        body = [item for item in items if item is not None]
+        return SyncStmt(body=body)
+
     def map_block(self, items):
         cfg = MapConfig()
         for item in items:
@@ -440,6 +448,7 @@ class SternTransformer(Transformer):
                     Free,
                     HeapInit,
                     ContextCall,
+                    SyncStmt,
                     AtomicBlock,
                     PrtcStmt,
                     PlotStmt,

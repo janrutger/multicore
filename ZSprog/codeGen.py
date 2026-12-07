@@ -20,6 +20,7 @@ from transformer import (
     Free,
     HeapInit,
     ContextCall,
+    SyncStmt,
     AtomicBlock,
     Cond,
     IfStmt,
@@ -1096,6 +1097,35 @@ def _emit_block_body(
             lines.append(f"SUCCES {done_label}")
             lines.append(f"JMP {retry_label}")
             lines.append(f"{done_label}:")
+
+        elif isinstance(stmt, SyncStmt):
+            uid = len(lines)
+            if stmt.body:
+                sync_label = f"_sync_loop_{uid}"
+                lines.append(f"; --- SYNC {{ ... }} (id={uid}) ---")
+                lines.append(f"{sync_label}:")
+                heap = _emit_sub_stmts(
+                    stmt.body,
+                    block,
+                    symbols,
+                    heap,
+                    temps,
+                    shared_start,
+                    shared_end,
+                    use_slot_rel,
+                    context_names,
+                    lines,
+                    context_param_specs,
+                    io=io,
+                    fp=fp,
+                    structs=struct_registry,
+                )
+                lines.append(f"ALLSYNC {sync_label}")
+            else:
+                sync_label = f"_sync_{uid}"
+                lines.append(f"; --- SYNC (id={uid}) ---")
+                lines.append(f"{sync_label}:")
+                lines.append(f"ALLSYNC {sync_label}")
 
         elif isinstance(stmt, IfStmt):
             uid = len(lines)

@@ -39,6 +39,8 @@ CPU0 {
         worker contract
     }
 
+    SYNC
+
     # Na ALLSYNC zijn alle workers klaar
     eind_teller = contract.teller
     eind_totaal = contract.totaal
