@@ -1,0 +1,93 @@
+MAP {
+    USE std_io
+    POOL 160
+
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        # Struct met een veld `data` (initieel 0) en een teller `som`
+        STRUCT BlokTaak {
+            data(0)
+            som(0)
+        }
+
+        # Reservering van 8 woorden in SHARED geheugen (kind="block", geen heap-header)
+        ruw_blok[8]
+
+        # Heap-buffer voor de STRUCT-instantie zelf (NEW BlokTaak)
+        heap_buf[64]
+
+        # Variabele die de pointer naar de heap-allocatie van BlokTaak vasthoudt
+        taak(0)
+
+        # Hulplocaties om waarden van buitenaf of na afloop te controleren
+        uitkomst(0)
+    }
+
+    # Initialiseer de heap voor dynamische struct-allocaties (NEW)
+    HEAP(heap_buf, 64)
+
+    # Alloceer een BlokTaak op de heap (pointer met 3 headerwoorden -> payload_offset=3)
+    taak = NEW BlokTaak
+
+    # Koppel het SHARED-blok aan het structveld `taak.data`:
+    # - `ruw_blok` is een block zonder header, dus `taak.data` krijgt metadata kind="pointer", payload_offset=0
+    # - Bij indexering `taak.data[i]` wordt daarom direct `basisadres_blok + 0 + i` gebruikt
+    taak.data = ruw_blok
+
+    # Vul elementen 0..3 via geïndexeerde structveld-toewijzing (`field_index_assign`)
+    taak.data[0] = 10
+    taak.data[1] = 20
+    taak.data[2] = 30
+    taak.data[3] = 40
+
+    # Lees elementen terug via geïndexeerde structveld-expressie (`field_index_read`)
+    # Verwachte som op CPU0: 10 + 20 + 30 + 40 = 100
+    taak.som = taak.data[0] + taak.data[1] + taak.data[2] + taak.data[3]
+
+    # Start een CONTEXT-worker die `taak` (inclusief pointer-metadata voor `taak.data`) meekrijgt
+    # en element 4 in `taak.data` schrijft en bij `taak.som` optelt
+    schrijf_en_tel taak
+
+    # Wacht tot de CONTEXT-worker klaar is
+    SYNC
+
+    # Lees uiteindelijke som: 100 (van CPU0) + 50 (van worker via taak.data[4]) = 150
+    uitkomst = taak.som
+
+    # Controleer of zowel `taak.data[4]` (50) als `uitkomst` (150) kloppen
+    IF (uitkomst == 150) {
+        IF (taak.data[4] == 50) {
+            # 'O' (ASCII 79) bij succes
+            PRTC(79)
+        } ELSE {
+            # 'E' (ASCII 69) bij fout in taak.data[4]
+            PRTC(69)
+        }
+    } ELSE {
+        # 'E' (ASCII 69) bij fout in uitkomst
+        PRTC(69)
+    }
+
+    # Ruim alleen de heap-allocatie van `taak` op (`ruw_blok` is een statisch SHARED-blok)
+    FREE(taak)
+}
+
+CONTEXT schrijf_en_tel(ctx_taak) {
+    DECLARE {
+        waarde(50)
+    }
+
+    # Schrijf via de ontvangen struct-pointer en het `data`-veld in het SHARED-blok
+    # en werk `som` atomisch bij zodat meerdere workers veilig kunnen schrijven
+    ATOMIC ctx_taak {
+        ctx_taak.data[4] = waarde
+        ctx_taak.som = ctx_taak.som + ctx_taak.data[4]
+    }
+}

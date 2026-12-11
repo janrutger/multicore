@@ -46,6 +46,7 @@ var_decl: IDENTIFIER "(" expr ("[" expr "]")? ")"   -> scalar_decl
      | "fromFP" "(" math_expr ")"               -> from_fp
      | "mulFP" "(" math_expr "," math_expr ")"  -> mul_fp
      | "divFP" "(" math_expr "," math_expr ")"  -> div_fp
+     | IDENTIFIER "." IDENTIFIER "[" math_expr "]" -> field_index_read
      | IDENTIFIER "[" math_expr "]"             -> index_read
      | IDENTIFIER "." IDENTIFIER                -> field_read
      | IDENTIFIER
@@ -57,7 +58,8 @@ new_expr: "NEW" IDENTIFIER
 alloc_expr: "ALLOC" "(" math_expr ")"
 
 
-?stmt: index_assign
+?stmt: field_index_assign
+     | index_assign
      | assign_stmt
      | field_assign
      | poke_stmt
@@ -102,6 +104,7 @@ heap_stmt: "HEAP" "(" math_expr "," math_expr ")"
 free_stmt: "FREE" "(" math_expr ")"
 assign_stmt: IDENTIFIER "=" math_expr
 field_assign: IDENTIFIER "." IDENTIFIER "=" math_expr
+field_index_assign: IDENTIFIER "." IDENTIFIER "[" math_expr "]" "=" math_expr
 index_assign: IDENTIFIER "[" math_expr "]" "=" math_expr
 poke_stmt: "POKE" "(" math_expr "," math_expr ")"
 prtc_stmt: "PRTC" "(" math_expr ")"

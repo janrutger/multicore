@@ -31,6 +31,20 @@ class StructDef:
 class NewExpr:
     struct_name: str
 
+@dataclass
+class FieldIndexRead:
+    base: str
+    field: str
+    index: object
+
+
+@dataclass
+class FieldIndexAssign:
+    target: str
+    field: str
+    index: object
+    value: object
+
 
 @dataclass
 class FieldRead:
@@ -280,6 +294,17 @@ class SternTransformer(Transformer):
         name, expr = items
         return StructField(name=name, expr=expr)
 
+    def field_index_read(self, items):
+        return FieldIndexRead(base=str(items[0]), field=str(items[1]), index=items[2])
+
+    def field_index_assign(self, items):
+        return FieldIndexAssign(
+            target=str(items[0]),
+            field=str(items[1]),
+            index=items[2],
+            value=items[3],
+        )
+
     def struct_def(self, items):
         name, *fields = items
         return StructDef(name=name, fields=fields)
@@ -444,6 +469,7 @@ class SternTransformer(Transformer):
                     Assign,
                     FieldAssign, 
                     IndexAssign,
+                    FieldIndexAssign,
                     Poke,
                     Free,
                     HeapInit,

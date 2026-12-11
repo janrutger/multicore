@@ -1,0 +1,103 @@
+MAP {
+    USE std_io
+    POOL 160
+
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        # Struct met twee pointer-velden (later gevuld: één met ALLOC-heap-header, één zonder)
+        # en een teller `som`
+        STRUCT GemengdeTaak {
+            heap_data(0)
+            ruw_data(0)
+            som(0)
+        }
+
+        # Headerloos SHARED-blok (kind="block", payload_offset=0)
+        ruw_blok[4]
+
+        # Heap-buffer voor zowel de struct-instantie als het dynamische ALLOC-blok
+        heap_buf[128]
+
+        # Pointer naar de struct-instantie op de heap
+        taak(0)
+
+        # Hulplocatie om de uiteindelijke som te controleren
+        uitkomst(0)
+    }
+
+    # Initialiseer de heap
+    HEAP(heap_buf, 128)
+
+    # Alloceer de struct-instantie op de heap (pointer met 3 headerwoorden)
+    taak = NEW GemengdeTaak
+
+    # Alloceer een dynamisch blok van 4 woorden op de heap (`ALLOC` -> payload_offset=3)
+    # en hang de pointer in `taak.heap_data`
+    taak.heap_data = ALLOC(4)
+
+    # Koppel ook het headerloze SHARED-blok aan `taak.ruw_data` (`payload_offset=0`)
+    taak.ruw_data = ruw_blok
+
+    # Schrijf naar het ALLOC-heap-blok via geïndexeerde structveld-toewijzing:
+    # `codeGen.py` moet hier `+3` (HEAP_HEADER_SIZE) optellen bij de pointer in `taak.heap_data`
+    taak.heap_data[0] = 100
+    taak.heap_data[1] = 200
+
+    # Schrijf ook naar het headerloze blok via `taak.ruw_data`:
+    # hier is `payload_offset` 0, dus direct op het basisadres van `ruw_blok` + index
+    taak.ruw_data[0] = 15
+    taak.ruw_data[1] = 25
+
+    # Lees beide bronnen geïndexeerd terug op CPU0:
+    # verwacht: (100 + 200) + (15 + 25) = 340
+    taak.som = taak.heap_data[0] + taak.heap_data[1] + taak.ruw_data[0] + taak.ruw_data[1]
+
+    # Geef de struct door aan een CONTEXT-worker om een extra element in `heap_data`
+    # te zetten en bij `som` op te tellen
+    verwerk_heap taak
+    verwerk_heap taak
+
+    # Wacht tot de worker klaar is
+    SYNC
+
+    # Lees eindresultaat: 340 + 50 = 390
+    uitkomst = taak.som
+
+    # Controleer zowel `uitkomst` (390) als `taak.heap_data[2]` (50)
+    IF (uitkomst == 390) {
+        IF (taak.heap_data[2] == 50) {
+            # 'O' (ASCII 79) bij succes
+            PRTC(79)
+        } ELSE {
+            # 'E' (ASCII 69) bij fout in `taak.heap_data[2]`
+            PRTC(69)
+        }
+    } ELSE {
+        # 'E' (ASCII 69) bij fout in `uitkomst`
+        PRTC(69)
+    }
+
+    # Ruim eerst het dynamische heap-blok op en daarna de struct-allocatie
+    FREE(taak.heap_data)
+    FREE(taak)
+}
+
+CONTEXT verwerk_heap(ctx_taak) {
+    DECLARE {
+        extra_waarde(50)
+    }
+
+    # Werk atomisch op de gedeelde struct-pointer:
+    # `ctx_taak.heap_data[2]` gebruikt nog steeds de afgeleide payload_offset (3)
+    ATOMIC ctx_taak {
+        ctx_taak.heap_data[2] = extra_waarde
+        ctx_taak.som = ctx_taak.som + ctx_taak.heap_data[2]
+    }
+}
