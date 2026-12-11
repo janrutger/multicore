@@ -1743,11 +1743,19 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
 
 
 if __name__ == "__main__":
+    import sys
     from pathlib import Path
     from parser import parse_file
 
-    prog = parse_file("test.src")
+    src_arg = sys.argv[1] if len(sys.argv) > 1 else "test.src"
+    src_path = Path(src_arg)
+    if not src_path.is_file():
+        print(f"Fout: bronbestand '{src_path}' niet gevonden.", file=sys.stderr)
+        sys.exit(1)
+
+    prog = parse_file(str(src_path))
     asm_code, sym_tab = generate_asm(prog)
+    
     print("=== SYMBOL TABLE ===")
     for name, info in sym_tab._entries.items():
         print(f"  {name}: {info}")

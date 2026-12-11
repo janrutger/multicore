@@ -10,6 +10,7 @@ from assemblerV2 import assemble
 from frontpanelZ32G import FrontPanel
 from InmosZ32A import CPU
 from IOcontroller import IOController
+from postmortem_debugger import PostMortemDebugger
 
 from memoryMMU import MMU
 from opcodes import context_stress, display_test, encrypt_program
@@ -272,6 +273,9 @@ class SternZ32Mainboard:
             waarde = self.mmu.memRead(addr, cpu_id=0)
             print(f"Adres {addr:<4} | Waarde: {waarde:>10}")
         print("==========================================================\n")
+
+        debugger = PostMortemDebugger(self.mmu, self.cpus, default_start=1024, default_count=20)
+        debugger.run()
 
 
 # --- DIRECTE UITVOERING ---

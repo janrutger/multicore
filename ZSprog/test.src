@@ -45,10 +45,6 @@ CPU0 {
     eind_teller = contract.teller
     eind_totaal = contract.totaal
 
-    # Zet resultaten zichtbaar in SHARED (1024 en 1025)
-    # POKE(1024, eind_teller)
-    # POKE(1025, eind_totaal)
-
 
 
     # Verwacht: teller = 15 (3 * 5) en totaal = 115 (100 + 3 * 5)
