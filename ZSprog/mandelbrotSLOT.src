@@ -1,0 +1,188 @@
+MAP {
+    USE std_io
+    POOL 160
+
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        STRUCT MandelMailbox {
+            px(0)
+            py(0)
+            color(0)
+            status(0)
+            max_iter(0)
+        }
+        mb_ptrs[12]
+        heap_buf[256]
+
+        cur_mb(0)
+        cur_pixel(0)
+        active_count(0)
+        done_flag(0)
+
+        idx(0)
+        num_slots(0)
+        img_w(0)
+        total_pixels(0)
+        max_iter(0)
+
+        st_val(0)
+        px_val(0)
+        py_val(0)
+        col_val(0)
+        draw_x(0)
+        draw_y(0)
+        draw_col(0)
+    }
+
+    HEAP(heap_buf, 256)
+
+    num_slots = 12
+    img_w = 200
+    total_pixels = 40000
+    max_iter = 32
+
+    cur_pixel = 0
+    active_count = 0
+    done_flag = 0
+
+    idx = 0
+    REPEAT UNTIL (idx == num_slots) {
+        cur_mb = NEW MandelMailbox
+        cur_mb.px = 0
+        cur_mb.py = 0
+        cur_mb.color = 0
+        cur_mb.status = 0
+        
+        
+        
+        cur_mb.max_iter = max_iter
+
+        mb_ptrs[idx] = cur_mb
+        idx = idx + 1
+    }
+
+    REPEAT UNTIL (done_flag == 1) {
+        idx = 0
+        REPEAT UNTIL (idx == num_slots) {
+            cur_mb = mb_ptrs[idx]
+            st_val = cur_mb.status
+
+            # 1. Verwerk voltooide slot (status == 2 -> DONE)
+            IF (st_val == 2) {
+                col_val = cur_mb.color
+                px_val = cur_mb.px
+                py_val = cur_mb.py
+
+                IF (col_val == max_iter) {
+                    draw_col = 0
+                } ELSE {
+                    draw_col = (col_val % 15) + 1
+                    
+                    # teken alleen als col anders is dan zwart (bg)
+                    # Gecentreerd op 480x640 scherm
+                    draw_x = px_val + 220
+                    draw_y = py_val + 140
+                    PLOT(draw_x, draw_y, draw_col)
+                }
+
+                
+
+                cur_mb.status = 0
+                active_count = active_count - 1
+            }
+
+            # 2. Vul lege slot (status == 0 -> EMPTY)
+            st_val = cur_mb.status
+            IF (st_val == 0) {
+                IF (total_pixels > cur_pixel) {
+                    px_val = cur_pixel % img_w
+                    py_val = cur_pixel / img_w
+
+                    cur_mb.px = px_val
+                    cur_mb.py = py_val
+                    cur_mb.color = 0
+                    cur_mb.status = 1
+
+                    cur_pixel = cur_pixel + 1
+                    active_count = active_count + 1
+
+                    mandel_worker(cur_mb)
+                }
+            }
+
+            idx = idx + 1
+        }
+
+        IF (cur_pixel == total_pixels) {
+            IF (active_count == 0) {
+                done_flag = 1
+            }
+        }
+    }
+
+    idx = 0
+    REPEAT UNTIL (idx == num_slots) {
+        cur_mb = mb_ptrs[idx]
+        FREE(cur_mb)
+        idx = idx + 1
+    }
+}
+
+CONTEXT mandel_worker(ctx_mb) {
+    DECLARE {
+        cx(0)
+        cy(0)
+        zx(0)
+        zy(0)
+        zx2(0)
+        zy2(0)
+        norm2(0)
+        next_x(0)
+        next_y(0)
+        iters(0)
+        max_it(0)
+        klaar(0)
+    }
+
+    max_it = ctx_mb.max_iter
+
+    # 200x200 schaling: stapgrootte 15 over [-2.0 .. +1.0] x [-1.5 .. +1.5]
+    cx = (ctx_mb.px * 15) - 2000
+    cy = (ctx_mb.py * 15) - 1500
+
+    zx = 0
+    zy = 0
+    iters = 0
+    klaar = 0
+
+    REPEAT UNTIL (klaar == 1) {
+        zx2 = (zx * zx) / 1000
+        zy2 = (zy * zy) / 1000
+        norm2 = zx2 + zy2
+
+        IF (norm2 > 4000) {
+            klaar = 1
+        } ELSE {
+            next_x = (zx2 - zy2) + cx
+            next_y = (((2 * zx) * zy) / 1000) + cy
+
+            zx = next_x
+            zy = next_y
+            iters = iters + 1
+
+            IF (iters == max_it) {
+                klaar = 1
+            }
+        }
+    }
+
+    ctx_mb.color = iters
+    ctx_mb.status = 2
+}

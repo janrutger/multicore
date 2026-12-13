@@ -61,8 +61,7 @@ CPU0 {
 
     # Geef de struct door aan een CONTEXT-worker om een extra element in `heap_data`
     # te zetten en bij `som` op te tellen
-    verwerk_heap taak
-    verwerk_heap taak
+    verwerk_heap(taak)
 
     # Wacht tot de worker klaar is
     SYNC

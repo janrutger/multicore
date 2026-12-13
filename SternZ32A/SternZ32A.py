@@ -36,7 +36,7 @@ class SternZ32Mainboard:
         self.root.configure(bg="#1e1e1e")
 
         # 2. Initialiseer de Centrale MMU (Andrew S. geheugenbus)
-        self.mmu = MMU(Page0=1024, Private=512, Shared=1024, block_size=64)
+        self.mmu = MMU(Page0=2048, Private=512, Shared=1024, block_size=64)
 
         # 3. Dynamische CPU bus aanmaken
         ciu_bus = CIUBus()
@@ -264,17 +264,17 @@ class SternZ32Mainboard:
             )
         print("==========================================================\n")
 
-        print("\n==========================================================")
-        print("          SHARED GEHEUGEN DUMP (Adres 1024 t/m 1033)      ")
-        print("==========================================================")
-        for addr in range(1024, 1044): # shared range
-        # for addr in range(2048, 2068): # Private range
-        # for addr in range(2212, 2220): # 
-            waarde = self.mmu.memRead(addr, cpu_id=0)
-            print(f"Adres {addr:<4} | Waarde: {waarde:>10}")
-        print("==========================================================\n")
+        # print("\n==========================================================")
+        # print("          SHARED GEHEUGEN DUMP (Adres 1024 t/m 1033)      ")
+        # print("==========================================================")
+        # for addr in range(1024, 1044): # shared range
+        # # for addr in range(2048, 2068): # Private range
+        # # for addr in range(2212, 2220): # 
+        #     waarde = self.mmu.memRead(addr, cpu_id=0)
+        #     print(f"Adres {addr:<4} | Waarde: {waarde:>10}")
+        # print("==========================================================\n")
 
-        debugger = PostMortemDebugger(self.mmu, self.cpus, default_start=1024, default_count=20)
+        debugger = PostMortemDebugger(self.mmu, self.cpus, default_start=2048, default_count=20)
         debugger.run()
 
 

@@ -303,8 +303,8 @@ class CIU:
         cmd, arg_reg, arg_val, target_pc, *extra = packet 
 
         if cmd == CMD_CONTEXT:
-            if len(self.cpu.free_cores) < self.HIGH_WATERMARK:
-            # if len(self.cpu.contexts) >= 3:                   # For debug purpose
+            # if len(self.cpu.free_cores) < self.HIGH_WATERMARK:
+            if len(self.cpu.contexts) >= 3:                   # For debug purpose
                 return False
             if self.cpu.fsm_state != "WAIT_FOR_WORK":
                 return False
