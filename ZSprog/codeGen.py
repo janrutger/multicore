@@ -35,8 +35,10 @@ from transformer import (
     KeyRead,
     PrtcStmt,
     PlotStmt,
+    resolve_constants,
 )
 from assemblerV3 import assemble
+from post_opt import optimize_asm
 from std_mem import StdMemEmitter, PrivateSlotEmitter
 from std_io import StdIoEmitter
 from std_fixpoint import StdFixedPointEmitter
@@ -1964,7 +1966,13 @@ def _emit_context_block(
     return next_shared_addr
 
 
-def generate_asm(program: Program) -> tuple[str, SymbolTable]:
+def generate_asm(
+    program: Program,
+    optimize: bool = False,
+    verbose: bool = False,
+) -> tuple[str, SymbolTable]:
+    
+    program = resolve_constants(program)
     cpu0 = next((b for b in program.blocks if b.kind == "CPU0"), None)
     if cpu0 is None:
         raise ValueError("Geen CPU0-blok gevonden")
@@ -2090,22 +2098,55 @@ def generate_asm(program: Program) -> tuple[str, SymbolTable]:
                 field_tables=field_tables,
             )
 
+    if optimize:
+        lines, _ = optimize_asm(lines, enabled=True, verbose=True)
+
     return "\n".join(lines), symbols
 
 
 if __name__ == "__main__":
+    import argparse
     import sys
     from pathlib import Path
     from parser import parse_file
 
-    src_arg = sys.argv[1] if len(sys.argv) > 1 else "test.src"
-    src_path = Path(src_arg)
+    arg_parser = argparse.ArgumentParser(
+        description="Genereer SternZ32 ASM en firmware.bin vanuit een bronbestand."
+    )
+    arg_parser.add_argument(
+        "src",
+        nargs="?",
+        default="test.src",
+        help="Pad naar het bronbestand (standaard: test.src)",
+    )
+    arg_parser.add_argument(
+        "--opt",
+        action="store_true",
+        default=False,
+        help="Schakel de post-assembler peephole-optimalisator in (standaard uit)",
+    )
+    arg_parser.add_argument(
+        "--no-opt",
+        action="store_true",
+        default=True,
+        help="Schakel de post-assembler peephole-optimalisator uit (standaard aan)",
+    )
+
+    args = arg_parser.parse_args()
+    # --opt zet de optimalisator aan; zonder --opt blijft no-opt de standaard
+    optimize_enabled = bool(args.opt)
+
+    src_path = Path(args.src)
     if not src_path.is_file():
         print(f"Fout: bronbestand '{src_path}' niet gevonden.", file=sys.stderr)
         sys.exit(1)
 
     prog = parse_file(str(src_path))
-    asm_code, sym_tab = generate_asm(prog)
+    asm_code, sym_tab = generate_asm(prog, optimize=optimize_enabled)
+
+    # if optimize_enabled:
+    #     asm_lines, _ = optimize_asm(asm_code.splitlines(), enabled=True, verbose=True)
+    #     asm_code = "\n".join(asm_lines)
 
     print("=== SYMBOL TABLE ===")
     for name, info in sym_tab._entries.items():

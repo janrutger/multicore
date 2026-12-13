@@ -16,7 +16,7 @@
 
 from pprint import pprint
 from lark import Lark
-from transformer import SternTransformer, Program
+from transformer import SternTransformer, Program, resolve_constants
 
 
 def create_parser() -> Lark:
@@ -33,7 +33,8 @@ def parse_file(filepath: str) -> Program:
     transformer = SternTransformer()
     with open(filepath, "r", encoding="utf-8") as f:
         tree = parser.parse(f.read())
-    return transformer.transform(tree)
+    program = transformer.transform(tree)
+    return resolve_constants(program)
 
 
 if __name__ == "__main__":

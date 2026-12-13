@@ -1,6 +1,6 @@
 MAP {
     MEMORY {
-        PROGRAM 1024
+        PROGRAM 2048
         SHARED  1024
         PRIVATE 512
     }

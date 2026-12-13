@@ -389,7 +389,7 @@ def _h_context(master_cpu, target, reg1, arg2):
         return
 
     # Check high-watermark
-    if len(master_cpu.free_cores) < 15:
+    if len(master_cpu.free_cores) < 12:     # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
         target.status = 0
         target.fsm_state = 'FETCH'
         return

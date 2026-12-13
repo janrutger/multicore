@@ -9,11 +9,18 @@ class MemoryEntry:
 
 
 @dataclass
+class ConstDecl:
+    name: str
+    expr: object
+
+
+@dataclass
 class MapConfig:
     uses: list[list[str]] = field(default_factory=list)
     memory: list[MemoryEntry] = field(default_factory=list)
     pool: int | None = None
     scale: int | None = None
+    consts: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -277,6 +284,10 @@ class SternTransformer(Transformer):
         body = [item for item in items if item is not None]
         return SyncStmt(body=body)
 
+    def const_stmt(self, items):
+        name, expr = items
+        return ConstDecl(name=str(name), expr=expr)
+
     def map_block(self, items):
         cfg = MapConfig()
         for item in items:
@@ -288,6 +299,10 @@ class SternTransformer(Transformer):
                 cfg.pool = item[1]
             elif isinstance(item, tuple) and item[0] == "SCALE":
                 cfg.scale = item[1]
+            elif isinstance(item, ConstDecl):
+                if item.name in cfg.consts:
+                    raise NameError(f"Constante '{item.name}' is al gedefinieerd in MAP")
+                cfg.consts[item.name] = item.expr  # tijdelijk bewaard; wordt in resolve_constants geëvalueerd
         return cfg
 
     def struct_field(self, items):
@@ -508,3 +523,190 @@ class SternTransformer(Transformer):
 
     def start(self, items):
         return items[0]
+
+def _eval_const_expr(expr: object, consts: dict[str, int], seen: set[str] | None = None) -> int:
+    active_seen = seen or set()
+    if isinstance(expr, bool):
+        raise TypeError("Bool is geen geldige constante waarde")
+    if isinstance(expr, int):
+        return expr
+    if isinstance(expr, str):
+        if expr not in consts:
+            raise NameError(f"Onbekende constante '{expr}' in CONST-expressie")
+        if expr in active_seen:
+            raise ValueError(f"Circulaire afhankelijkheid bij constante '{expr}'")
+        return _eval_const_expr(consts[expr], consts, active_seen | {expr})
+    if isinstance(expr, BinOp):
+        left = _eval_const_expr(expr.left, consts, active_seen)
+        right = _eval_const_expr(expr.right, consts, active_seen)
+        if expr.op == "+":
+            return left + right
+        if expr.op == "-":
+            return left - right
+        if expr.op == "*":
+            return left * right
+        if expr.op == "/":
+            if right == 0:
+                raise ZeroDivisionError("Deling door nul in CONST-expressie")
+            return int(left / right)
+        if expr.op == "%":
+            if right == 0:
+                raise ZeroDivisionError("Modulo door nul in CONST-expressie")
+            return left % right
+        raise ValueError(f"Operator '{expr.op}' wordt niet ondersteund in CONST-expressie")
+    raise TypeError(f"Ongeldige expressie in CONST: {expr!r}")
+
+
+def _subst_consts(node: object, consts: dict[str, int]) -> object:
+    if isinstance(node, str):
+        return consts[node] if node in consts else node
+    if isinstance(node, list):
+        return [_subst_consts(x, consts) for x in node]
+    if isinstance(node, tuple):
+        return tuple(_subst_consts(x, consts) for x in node)
+    if isinstance(node, VarDecl):
+        if node.name in consts:
+            raise NameError(f"Naam '{node.name}' is al gedefinieerd als CONST")
+        return VarDecl(
+            name=node.name,
+            target=_subst_consts(node.target, consts),
+            array_size=_subst_consts(node.array_size, consts),
+        )
+    if isinstance(node, Assign):
+        if node.target in consts:
+            raise NameError(f"Kan geen waarde toewijzen aan CONST '{node.target}'")
+        return Assign(target=node.target, value=_subst_consts(node.value, consts))
+    if isinstance(node, IndexRead):
+        return IndexRead(base=node.base, index=_subst_consts(node.index, consts))
+    if isinstance(node, IndexAssign):
+        return IndexAssign(
+            target=node.target,
+            index=_subst_consts(node.index, consts),
+            value=_subst_consts(node.value, consts),
+        )
+    if isinstance(node, FieldRead):
+        return node
+    if isinstance(node, FieldAssign):
+        return FieldAssign(target=node.target, field=node.field, value=_subst_consts(node.value, consts))
+    if isinstance(node, FieldIndexRead):
+        return FieldIndexRead(
+            base=node.base,
+            field=node.field,
+            index=_subst_consts(node.index, consts),
+        )
+    if isinstance(node, FieldIndexAssign):
+        return FieldIndexAssign(
+            target=node.target,
+            field=node.field,
+            index=_subst_consts(node.index, consts),
+            value=_subst_consts(node.value, consts),
+        )
+    if isinstance(node, ContextCall):
+        return node
+    if isinstance(node, AtomicBlock):
+        return AtomicBlock(target=node.target, body=_subst_consts(node.body, consts))
+    if isinstance(node, Poke):
+        return Poke(address=_subst_consts(node.address, consts), value=_subst_consts(node.value, consts))
+    if isinstance(node, BinOp):
+        return BinOp(
+            op=node.op,
+            left=_subst_consts(node.left, consts),
+            right=_subst_consts(node.right, consts),
+        )
+    if isinstance(node, Cond):
+        return Cond(
+            op=node.op,
+            left=_subst_consts(node.left, consts),
+            right=_subst_consts(node.right, consts),
+        )
+    if isinstance(node, IfStmt):
+        return IfStmt(
+            cond=_subst_consts(node.cond, consts),
+            then_body=_subst_consts(node.then_body, consts),
+            else_body=_subst_consts(node.else_body, consts),
+        )
+    if isinstance(node, RepeatTimes):
+        return RepeatTimes(
+            count=_subst_consts(node.count, consts),
+            body=_subst_consts(node.body, consts),
+        )
+    if isinstance(node, RepeatUntil):
+        return RepeatUntil(
+            cond=_subst_consts(node.cond, consts),
+            body=_subst_consts(node.body, consts),
+        )
+    if isinstance(node, MatchStmt):
+        return MatchStmt(
+            target_expr=_subst_consts(node.target_expr, consts),
+            arms=_subst_consts(node.arms, consts),
+        )
+    if isinstance(node, MatchValueArm):
+        return MatchValueArm(
+            value_expr=_subst_consts(node.value_expr, consts),
+            body=_subst_consts(node.body, consts),
+        )
+    if isinstance(node, MatchCondArm):
+        return MatchCondArm(
+            op=node.op,
+            rhs_expr=_subst_consts(node.rhs_expr, consts),
+            body=_subst_consts(node.body, consts),
+        )
+    if isinstance(node, StructField):
+        return StructField(name=node.name, expr=_subst_consts(node.expr, consts))
+    if isinstance(node, StructDef):
+        return StructDef(name=node.name, fields=_subst_consts(node.fields, consts))
+    
+    if isinstance(node, MatchDefaultArm):
+        return MatchDefaultArm(body=_subst_consts(node.body, consts))
+    if isinstance(node, HeapInit):
+        return HeapInit(base=_subst_consts(node.base, consts), size=_subst_consts(node.size, consts))
+    if isinstance(node, Alloc):
+        return Alloc(size=_subst_consts(node.size, consts))
+    if isinstance(node, Free):
+        return Free(ptr=_subst_consts(node.ptr, consts))
+    if isinstance(node, PrtcStmt):
+        return PrtcStmt(char_expr=_subst_consts(node.char_expr, consts))
+    if isinstance(node, PlotStmt):
+        return PlotStmt(
+            x_expr=_subst_consts(node.x_expr, consts),
+            y_expr=_subst_consts(node.y_expr, consts),
+            color_expr=_subst_consts(node.color_expr, consts),
+        )
+    if isinstance(node, SyncStmt):
+        return SyncStmt(body=_subst_consts(node.body, consts))
+    if isinstance(node, ToFp):
+        return ToFp(value=_subst_consts(node.value, consts))
+    if isinstance(node, FromFp):
+        return FromFp(value=_subst_consts(node.value, consts))
+    if isinstance(node, MulFp):
+        return MulFp(left=_subst_consts(node.left, consts), right=_subst_consts(node.right, consts))
+    if isinstance(node, DivFp):
+        return DivFp(left=_subst_consts(node.left, consts), right=_subst_consts(node.right, consts))
+    if isinstance(node, DeclareBlock):
+        return DeclareBlock(
+            structs=_subst_consts(node.structs, consts),
+            vars=_subst_consts(node.vars, consts),
+        )
+    if isinstance(node, Block):
+        return Block(
+            kind=node.kind,
+            name=node.name,
+            params=node.params,
+            declare=_subst_consts(node.declare, consts) if node.declare else None,
+            stmts=_subst_consts(node.stmts, consts),
+        )
+    if isinstance(node, Program):
+        return Program(
+            map_config=node.map_config,
+            blocks=_subst_consts(node.blocks, consts),
+        )
+    return node
+
+
+def resolve_constants(program: Program) -> Program:
+    raw_consts = dict(program.map_config.consts)
+    resolved_consts: dict[str, int] = {}
+    for name in raw_consts:
+        resolved_consts[name] = _eval_const_expr(raw_consts[name], raw_consts)
+    program.map_config.consts = resolved_consts
+    return _subst_consts(program, resolved_consts)

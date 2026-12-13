@@ -78,7 +78,8 @@ class CIU:
     en voorzien van de hardwarematige 512-slot FIFO Mailbox Controller.
     """
 
-    HIGH_WATERMARK = 15  # Minimaal aantal vrije cores vereist op worker voor ACK
+    HIGH_WATERMARK = 12  # Minimaal aantal vrije cores vereist op worker voor ACK
+                         # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
     MAILBOX_DEPTH = 512  # Hardware capaciteit FIFO
 
     def __init__(self, cpu, bus=None):
@@ -303,8 +304,10 @@ class CIU:
         cmd, arg_reg, arg_val, target_pc, *extra = packet 
 
         if cmd == CMD_CONTEXT:
-            # if len(self.cpu.free_cores) < self.HIGH_WATERMARK:
-            if len(self.cpu.contexts) >= 3:                   # For debug purpose
+            # HIGH_WATERMARK aantal vrije cores vereist op worker voor ACK
+            # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
+            if len(self.cpu.free_cores) < self.HIGH_WATERMARK:
+            # if len(self.cpu.contexts) >= 3:                   # For debug purpose
                 return False
             if self.cpu.fsm_state != "WAIT_FOR_WORK":
                 return False
