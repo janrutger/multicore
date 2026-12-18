@@ -1,0 +1,89 @@
+MAP {
+    USE std_io, std_fixedpoint
+    SCALE 1000
+    POOL 160
+
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        STRUCT TellerContract {
+            teller(0)
+            stap(5)
+            totaal(0)
+        }
+
+        res[2]
+
+        heap_buf[256]
+        contract(0)
+        eind_teller(0)
+        eind_totaal(0)
+    }
+
+    res[0] = 0
+    res[1] = 0
+
+    HEAP(heap_buf, 256)
+
+    contract = NEW TellerContract
+    contract.totaal = 100
+
+    # Start 3 workers die via ATOMIC op de struct-pointer `contract` werken
+    REPEAT TIMES 3 {
+        worker contract
+    }
+
+    SYNC
+
+    # Na ALLSYNC zijn alle workers klaar
+    eind_teller = contract.teller
+    eind_totaal = contract.totaal
+
+
+
+    # Verwacht: teller = 15 (3 * 5) en totaal = 115 (100 + 3 * 5)
+    IF (eind_teller == 15) {
+        IF (eind_totaal == 115) {
+            PRTC(79)
+        } ELSE {
+            PRTC(69)
+        }
+    } ELSE {
+        PRTC(69)
+    }
+
+    res[0] = eind_teller
+    res[1] = eind_totaal
+
+    FREE(contract)
+}
+
+CONTEXT worker(job) {
+    DECLARE {
+        STRUCT LokaleDoos {
+            delta(0)
+            extra(2)
+        }
+
+        doos(0)
+        huidig(0)
+    }
+
+    # Test ook STRUCT + NEW + punt-velden binnen een CONTEXT
+    doos = NEW LokaleDoos
+    doos.delta = job.stap
+    huidig = doos.delta + doos.extra
+    FREE(doos)
+
+    # Veilig bijwerken van velden in het meegegeven struct-contract
+    ATOMIC job {
+        job.teller = job.teller + job.stap
+        job.totaal = job.totaal + job.stap
+    }
+}

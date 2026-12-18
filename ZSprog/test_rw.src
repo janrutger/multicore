@@ -1,0 +1,73 @@
+MAP {
+    MEMORY {
+        PROGRAM 2048
+        SHARED 1024
+        PRIVATE 512
+    }
+    POOL 160
+    CONST MSG_CLAIMED = 10
+    CONST MSG_DONE = 20
+}
+
+CPU0 {
+    DECLARE {
+        counter_buf[1]
+        claimed_val(0)
+        total_claimed(0)
+        done_count(0)
+        spawned(0)
+        done_flag(0)
+    }
+
+    counter_buf[0] = 0
+    total_claimed = 0
+    done_count = 0
+    spawned = 0
+
+    REPEAT UNTIL (spawned == 1) {
+        worker(counter_buf)
+        spawned = spawned + 1
+    }
+
+    REPEAT UNTIL (done_count == 1) {
+        READ(MSG_CLAIMED, claimed_val) {
+            total_claimed = total_claimed + claimed_val
+        }
+
+        READ(MSG_DONE, done_flag) {
+            done_count = done_count + 1
+        }
+    }
+
+    PRTC(total_claimed)
+}
+
+CONTEXT worker(shared_buf) {
+    DECLARE {
+        got(0)
+        next_val(0)
+        done(0)
+        tmp(0)
+    }
+
+    done = 0
+    REPEAT UNTIL (done == 1) {
+        got = 0
+        ATOMIC shared_buf {
+            tmp = shared_buf[0]
+            IF (10 > tmp) {
+                next_val = tmp + 1
+                shared_buf[0] = next_val
+                got = next_val
+            }
+        }
+
+        IF (got > 0) {
+            WRITE(MSG_CLAIMED, got)
+        } ELSE {
+            done = 1
+        }
+    }
+
+    WRITE(MSG_DONE, 1)
+}

@@ -1,0 +1,148 @@
+MAP {
+    USE std_io
+    POOL 160
+
+    CONST NUM_WORKERS = 4
+    CONST IMG_W = 200
+    CONST IMG_H = 200
+    CONST TOTAL_PIXELS = IMG_W * IMG_H
+    CONST STEP_SIZE = 15
+    CONST MAX_ITER = 32
+
+    CONST MSG_PIXEL = 1
+    CONST MSG_DONE = 2
+
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        pix_buf[1]
+        pix_ptr(0)
+
+        workers_done(0)
+        msg_flag(0)
+
+        px_val(0)
+        py_val(0)
+        col_val(0)
+        draw_x(0)
+        draw_y(0)
+        draw_col(0)
+        spawn_idx(0)
+    }
+
+    pix_ptr = pix_buf
+    pix_ptr[0] = 0
+
+    workers_done = 0
+    spawn_idx = 0
+
+    REPEAT UNTIL (spawn_idx == NUM_WORKERS) {
+        mandel_worker(pix_ptr)
+        spawn_idx = spawn_idx + 1
+    }
+    PRTC(5)
+    REPEAT UNTIL (workers_done == NUM_WORKERS) {
+        READ(MSG_PIXEL, px_val, py_val, col_val) {
+            IF (col_val == MAX_ITER) {
+                draw_col = 0
+                PRTC(5)
+            } ELSE {
+                draw_col = (col_val % 15) + 1
+                draw_x = px_val + 220
+                draw_y = py_val + 140
+                PLOT(draw_x, draw_y, draw_col)
+            }
+        }
+
+        READ(MSG_DONE, msg_flag) {
+            workers_done = workers_done + 1
+        }
+    }
+}
+
+CONTEXT mandel_worker(ctx_pix_ptr) {
+    DECLARE {
+        my_pix(0)
+        next_pix(0)
+        px(0)
+        py(0)
+
+        cx(0)
+        cy(0)
+        zx(0)
+        zy(0)
+        zx2(0)
+        zy2(0)
+        norm2(0)
+        next_x(0)
+        next_y(0)
+        iters(0)
+
+        klaar_all(0)
+        klaar_pix(0)
+    }
+
+    klaar_all = 0
+
+    REPEAT UNTIL (klaar_all == 1) {
+        my_pix = TOTAL_PIXELS
+
+        ATOMIC ctx_pix_ptr {
+            my_pix = ctx_pix_ptr[0]
+            IF (TOTAL_PIXELS > my_pix) {
+                next_pix = my_pix + 1
+                ctx_pix_ptr[0] = next_pix
+            }
+        }
+
+        IF (my_pix == TOTAL_PIXELS) {
+            klaar_all = 1
+        } ELSE {
+            IF (my_pix > TOTAL_PIXELS) {
+                klaar_all = 1
+            } ELSE {
+                px = my_pix % IMG_W
+                py = my_pix / IMG_W
+
+                cx = (px * STEP_SIZE) - 2000
+                cy = (py * STEP_SIZE) - 1500
+
+                zx = 0
+                zy = 0
+                iters = 0
+                klaar_pix = 0
+
+                REPEAT UNTIL (klaar_pix == 1) {
+                    zx2 = (zx * zx) / 1000
+                    zy2 = (zy * zy) / 1000
+                    norm2 = zx2 + zy2
+
+                    IF (norm2 > 4000) {
+                        klaar_pix = 1
+                    } ELSE {
+                        next_x = (zx2 - zy2) + cx
+                        next_y = (((2 * zx) * zy) / 1000) + cy
+
+                        zx = next_x
+                        zy = next_y
+                        iters = iters + 1
+
+                        IF (iters == MAX_ITER) {
+                            klaar_pix = 1
+                        }
+                    }
+                }
+
+                WRITE(MSG_PIXEL, px, py, iters)
+            }
+        }
+    }
+
+    WRITE(MSG_DONE, 1)
+}
