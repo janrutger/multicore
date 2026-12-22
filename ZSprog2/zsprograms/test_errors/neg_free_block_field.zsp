@@ -1,0 +1,16 @@
+MAP {
+    POOL 128
+    MEMORY { PROGRAM 2048 SHARED 1024 PRIVATE 512 }
+}
+CPU0 {
+    DECLARE {
+        STRUCT Pakket {
+            ruw(0) : BLOCK
+        }
+        blok[4]
+        p(0)
+    }
+    p = NEW Pakket
+    p.ruw = blok
+    FREE(p.ruw)
+}

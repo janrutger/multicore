@@ -1,0 +1,27 @@
+MAP {
+    POOL 128
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        buf[16]
+        scalar_x(0)
+    }
+
+    # 1. HEAP op een scalar (geen blok)
+    HEAP(scalar_x, 16)
+
+    # 2. HEAP-grootte groter dan het blok
+    HEAP(buf, 64)
+
+    # 3. FREE op een statisch blok
+    FREE(buf)
+
+    # 4. Ongeldige / niet-positieve HEAP-grootte
+    HEAP(buf, 0)
+}

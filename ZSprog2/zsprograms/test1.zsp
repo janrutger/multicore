@@ -1,0 +1,48 @@
+MAP {
+    POOL 160
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        STRUCT WerkPakket {
+            heap_data(0) : PTR
+            ruw_data(0) : BLOCK
+            som(0) : VAL
+        }
+        ruw_blok[4]
+        heap_buf[128]
+        pakket(0)
+    }
+
+    HEAP(heap_buf, 128)
+    pakket = NEW WerkPakket
+    pakket.heap_data = ALLOC(4)
+    pakket.ruw_data = ruw_blok
+
+    pakket.heap_data[0] = 100
+    pakket.heap_data[1] = 200
+    pakket.ruw_data[0] = 15
+    pakket.ruw_data[1] = 25
+    pakket.som = pakket.heap_data[0] + pakket.heap_data[1] + pakket.ruw_data[0] + pakket.ruw_data[1]
+
+    verwerk(PTR:pakket)
+    SYNC
+
+    FREE(pakket)
+}
+
+CONTEXT verwerk(ctx) {
+    DECLARE {
+        extra(50)
+    }
+
+    ATOMIC ctx {
+        ctx.heap_data[2] = extra
+        ctx.som = ctx.som + ctx.heap_data[2]
+    }
+}

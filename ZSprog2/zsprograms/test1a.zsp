@@ -1,0 +1,41 @@
+MAP {
+    POOL 160
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        heap_buf[128]
+        p1(0)
+        p2(0)
+        p3(0)
+        som(0)
+    }
+
+    HEAP(heap_buf, 128)
+    p1 = ALLOC(4)
+    p2 = ALLOC(2)
+
+    p1[0] = 100
+    p1[1] = 200
+    p2[0] = 15
+
+    POKE(1201, p1[0])
+    POKE(1202, p1[1])
+    POKE(1203, p2[0])
+
+    som = p1[0] + p1[1] + p2[0]
+    POKE(1200, som)
+    
+    FREE(p1)
+
+    p3 = ALLOC(4)
+    p3[0] = 77
+
+    FREE(p2)
+    FREE(p3)
+}

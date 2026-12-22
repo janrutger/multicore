@@ -1,0 +1,83 @@
+MAP {
+    POOL 160
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        heap_buf[128]
+        acct(0)
+        sub_acct(0)
+    }
+
+    HEAP(heap_buf, 128)
+    acct = ALLOC(4)
+    acct[0] = 1000
+    POKE(1220, acct[0])
+
+    # Context alloc't een eigen heap-blok en parkeert de pointer op 1230
+    maak_subrekening(PTR: acct)
+
+    SYNC {
+        POKE(1223, 1)
+    }
+
+    # Lees pointer terug die door de context op de heap is gezet
+    # (als je compiler geen expr-POKE ondersteunt, check 1230 in de dump)
+    POKE(1231, 1)
+
+    stort(PTR: acct)
+    neem_op(PTR: acct)
+
+    SYNC {
+        POKE(1225, 1)
+    }
+
+    POKE(1224, acct[0])
+
+    FREE(acct)
+    POKE(1232, 1)
+}
+
+CONTEXT maak_subrekening(acct) {
+    DECLARE {
+        bonus(0)
+    }
+
+    bonus = ALLOC(4)
+    bonus[0] = 777
+    POKE(1230, bonus)
+    POKE(1226, bonus[0])
+}
+
+CONTEXT stort(acct) {
+    DECLARE {
+        teller(0)
+    }
+
+    REPEAT TIMES 20 {
+        ATOMIC acct {
+            acct[0] = acct[0] + 10
+        }
+        teller = teller + 1
+    }
+    POKE(1221, teller)
+}
+
+CONTEXT neem_op(acct) {
+    DECLARE {
+        teller(0)
+    }
+
+    REPEAT TIMES 20 {
+        ATOMIC acct {
+            acct[0] = acct[0] - 5
+        }
+        teller = teller + 1
+    }
+    POKE(1222, teller)
+}

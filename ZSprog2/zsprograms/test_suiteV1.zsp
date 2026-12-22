@@ -1,0 +1,157 @@
+MAP {
+    POOL 160
+    CONST STAPPEN = 20
+    CONST O_CHAR = 79
+    CONST E_CHAR = 69
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        STRUCT WerkPakket {
+            heap_data(0) : PTR
+            ruw_data(0) : BLOCK
+            som(0) : VAL
+        }
+        ruw_blok[4]
+        reeks[8]
+        heap_buf[192]
+        pakket(0)
+        acct(0)
+        p_hergebruik(0)
+        drempel(50)
+        ok_vlag(1)
+    }
+
+    HEAP(heap_buf, 192)
+
+    # 1. Typed STRUCT + PTR + BLOCK + VAL + CONTEXT(PTR)
+    pakket = NEW WerkPakket
+    pakket.heap_data = ALLOC(4)
+    pakket.ruw_data = ruw_blok
+    pakket.heap_data[0] = 100
+    pakket.heap_data[1] = 200
+    pakket.ruw_data[0] = 15
+    pakket.ruw_data[1] = 25
+    pakket.som = pakket.heap_data[0] + pakket.heap_data[1] + pakket.ruw_data[0] + pakket.ruw_data[1]
+    POKE(2200, pakket.som)
+
+    verwerk_pakket(PTR:pakket)
+    SYNC
+    IF (pakket.som > 391) {
+        IF (pakket.som < 389) {
+            ok_vlag = 0
+        }
+    }
+    FREE(pakket)
+
+    # 2. BLOCK- en VAL-aanroepen
+    reeks[0] = 10
+    reeks[1] = 20
+    reeks[2] = 30
+    tel_blok(BLOCK:reeks)
+    meet_waarde(VAL:drempel)
+    SYNC
+
+    # 3. Concurrerende ATOMIC PTR-updates (20 * +10 en 20 * -5 op 1000 => 1100)
+    acct = ALLOC(4)
+    acct[0] = 1000
+    POKE(2201, acct[0])
+    stort(PTR:acct)
+    neem_op(PTR:acct)
+    SYNC
+    POKE(2202, acct[0])
+    IF (acct[0] > 1101) {
+        ok_vlag = 0
+    }
+    IF (acct[0] < 1099) {
+        ok_vlag = 0
+    }
+    FREE(acct)
+
+    POKE(2220, acct)
+
+    # 4. Alloc / FREE / hergebruik
+    p_hergebruik = ALLOC(2)
+    POKE(2221, p_hergebruik)
+    p_hergebruik[0] = 77
+    POKE(2203, p_hergebruik[0])
+    FREE(p_hergebruik)
+    p_hergebruik = ALLOC(4)
+    p_hergebruik[0] = 88
+    POKE(2204, p_hergebruik[0])
+    FREE(p_hergebruik)
+
+    # Eindresultaat op scherm: 'O' bij ok, 'E' bij fout
+    IF (ok_vlag == 1) {
+        PRTC(O_CHAR)
+        PLOT(10, 20, 3)
+    }
+    IF (ok_vlag == 0) {
+        PRTC(E_CHAR)
+    }
+}
+
+CONTEXT verwerk_pakket(ctx) {
+    DECLARE {
+        extra(50)
+    }
+    ATOMIC ctx {
+        ctx.heap_data[2] = extra
+        ctx.som = ctx.som + ctx.heap_data[2]
+    }
+}
+
+CONTEXT tel_blok(buf) {
+    DECLARE {
+        i(0)
+        totaal(0)
+    }
+    ATOMIC buf {
+        REPEAT TIMES 3 {
+            totaal = totaal + buf[i]
+            i = i + 1
+        }
+        POKE(2210, totaal)
+    }
+}
+
+CONTEXT meet_waarde(v) {
+    DECLARE {
+        bias(5)
+    }
+    IF (v < 100) {
+        v = v + bias
+    }
+    POKE(2211, v)
+}
+
+CONTEXT stort(acct) {
+    DECLARE {
+        teller(0)
+    }
+    REPEAT TIMES STAPPEN {
+        ATOMIC acct {
+            acct[0] = acct[0] + 10
+        }
+        teller = teller + 1
+    }
+    POKE(2212, teller)
+}
+
+CONTEXT neem_op(acct) {
+    DECLARE {
+        teller(0)
+    }
+    REPEAT TIMES STAPPEN {
+        ATOMIC acct {
+            acct[0] = acct[0] - 5
+        }
+        teller = teller + 1
+    }
+    POKE(2213, teller)
+}

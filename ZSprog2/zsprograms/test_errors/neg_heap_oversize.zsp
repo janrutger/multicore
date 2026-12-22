@@ -1,0 +1,10 @@
+MAP {
+    POOL 128
+    MEMORY { PROGRAM 512 SHARED 512 PRIVATE 256 }
+}
+CPU0 {
+    DECLARE {
+        buf[16]
+    }
+    HEAP(buf, 64)
+}

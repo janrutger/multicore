@@ -1,0 +1,58 @@
+MAP {
+    POOL 160
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+
+CPU0 {
+    DECLARE {
+        heap_buf[128]
+        acct(0)
+    }
+
+    HEAP(heap_buf, 128)
+    acct = ALLOC(4)
+    acct[0] = 1000
+    POKE(1220, acct[0])
+
+    stort(PTR: acct)
+    neem_op(PTR: acct)
+
+    SYNC {
+        POKE(1223, 1)
+    }
+
+    POKE(1224, acct[0])
+    FREE(acct)
+}
+CONTEXT stort(acct) {
+    DECLARE {
+        teller(0)
+    }
+
+    REPEAT TIMES 20 {
+        ATOMIC acct {
+            acct[0] = acct[0] + 10
+        }
+        teller = teller + 1
+    }
+    POKE(1221, teller)
+}
+
+CONTEXT neem_op(acct) {
+    DECLARE {
+        teller(0)
+    }
+
+    REPEAT TIMES 20 {
+        ATOMIC acct {
+            acct[0] = acct[0] - 5
+        }
+        teller = teller + 1
+    }
+    POKE(1222, teller)
+}

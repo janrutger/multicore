@@ -1,0 +1,54 @@
+MAP {
+    POOL 160
+    SCALE 256
+    CONST STAPPEN = 2 + 2
+    CONST DREMPEL = 100
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        teller(0)
+        status(0)
+        som(0)
+        vlag(1)
+        buf[4]
+    }
+
+    teller = 0
+    REPEAT TIMES STAPPEN {
+        teller = teller + 1
+        som = som + teller * 10
+    }
+
+    IF (teller == 4) {
+        status = 1
+    } ELSE {
+        status = 2
+    }
+
+    REPEAT UNTIL (teller < 1) {
+        buf[teller - 1] = som
+        teller = teller - 1
+    }
+
+    MATCH status {
+        1 {
+            PRTC(79)
+            PLOT(10, 20, 3)
+        }
+        > 1 {
+            PRTC(69)
+        }
+        DEFAULT {
+            PRTC(63)
+        }
+    }
+
+    # vlag = vlag + 1
+
+}

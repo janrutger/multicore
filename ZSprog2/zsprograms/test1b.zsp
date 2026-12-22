@@ -1,0 +1,47 @@
+MAP {
+    POOL 160
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+
+
+CPU0 {
+    DECLARE {
+        heap_buf[128]
+        p1(0)
+        som(0)
+    }
+
+    HEAP(heap_buf, 128)
+    p1 = ALLOC(4)
+    p1[0] = 100
+    p1[1] = 200
+    som = p1[0] + p1[1]
+    POKE(1200, som)
+
+    POKE(1210, 0)
+    verwerk_blok(PTR: p1)
+
+    SYNC {
+        POKE(1213, 999)
+    }
+
+    POKE(1212, p1[1])
+    FREE(p1)
+}
+
+CONTEXT verwerk_blok(ptr) {
+    DECLARE {
+        waarde(0)
+    }
+
+    waarde = ptr[0] + ptr[1]
+    POKE(1211, waarde)
+
+    ptr[1] = 555
+    POKE(1210, 1)
+}

@@ -164,6 +164,7 @@ class SternZ32Mainboard:
         # Interface verversen (Meet GUI / Panel tijd!)
         t_gui_start = time.perf_counter()
         self.panel.update_cores(self.cpus[0].cores)
+        self.io_controller.tick()       # Flush the IO-controller
         # self.root.update_idletasks()
         self.time_gui += time.perf_counter() - t_gui_start
         self.root.update_idletasks()

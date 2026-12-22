@@ -1,0 +1,42 @@
+MAP {
+    POOL 128
+    CONST BLOK_LEN = 8
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        reeks[8]
+        drempel(50)
+        uitkomst(0)
+    }
+
+    reeks[0] = 10
+    reeks[1] = 20
+    reeks[2] = 30
+
+    tel_blok(BLOCK:reeks)
+    SYNC
+
+    IF (uitkomst > drempel) {
+        POKE(1024, uitkomst)
+    }
+}
+
+CONTEXT tel_blok(buf) {
+    DECLARE {
+        i(0)
+        totaal(0)
+    }
+
+    ATOMIC buf {
+        REPEAT TIMES 3 {
+            totaal = totaal + buf[i]
+            i = i + 1
+        }
+    }
+}

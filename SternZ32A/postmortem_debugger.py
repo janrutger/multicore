@@ -4,7 +4,7 @@
 class PostMortemDebugger:
     """Eenvoudige interactieve post-mortem inspector voor MMU en CPU's na HALT."""
 
-    def __init__(self, mmu, cpus, default_start: int = 1024, default_count: int = 24) -> None:
+    def __init__(self, mmu, cpus, default_start: int = 2048, default_count: int = 24) -> None:
         self.mmu = mmu
         self.cpus = cpus
         self.default_start = default_start
@@ -57,10 +57,10 @@ class PostMortemDebugger:
                 self.cpus_summary()
             elif cmd == "s":
                 n = int(parts[1]) if len(parts) > 1 else self.default_count
-                self.dump(1024, n, cpu_id=0)
+                self.dump(2048, n, cpu_id=0)
             elif cmd == "p":
                 n = int(parts[1]) if len(parts) > 1 else self.default_count
-                self.dump(2048, n, cpu_id=0)
+                self.dump(3076, n, cpu_id=0)
             elif cmd == "m":
                 if len(parts) < 2:
                     print("Gebruik: m <start_adres> [aantal_woorden]")

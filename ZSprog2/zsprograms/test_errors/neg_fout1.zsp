@@ -1,0 +1,47 @@
+MAP {
+    POOL 128
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        STRUCT Pakket {
+            data(0)
+        }
+        reeks[4]
+        pak(0)
+        val_x(10)
+    }
+
+    pak = NEW Pakket
+
+    # 1. Botsende tags op dezelfde CONTEXT
+    werk(PTR:pak)
+    werk(VAL:val_x)
+
+    # 2. Onbekende STRUCT in NEW
+    pak = NEW BestaatNiet
+
+    # 3. ATOMIC op VAL-parameter + onbekend structveld in CONTEXT
+    lees_val(VAL:val_x)
+}
+
+CONTEXT werk(ctx) {
+    DECLARE {
+        ctx(0)
+    }
+
+    ATOMIC ctx {
+        ctx.onbekend = 1
+    }
+}
+
+CONTEXT lees_val(v) {
+    ATOMIC v {
+        v = v + 1
+    }
+}
