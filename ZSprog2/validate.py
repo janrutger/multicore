@@ -12,6 +12,7 @@ from transformer import (
     FieldRead,
     FieldIndexRead,
     IndexRead,
+    KeyRead,
     NewExpr,
     HeapInit,
     Free,
@@ -289,6 +290,9 @@ def validate_program(program: Program) -> ValidationResult:
                     _check_expr(name, stmt.address, structs, contract, param_name, res)
                     _check_expr(name, stmt.value, structs, contract, param_name, res)
                 elif isinstance(stmt, PrtcStmt):
+                    res.errors.append(
+                        f"CONTEXT '{name}': PRTC mag alleen in CPU0 gebruikt worden"
+                    )
                     _check_expr(name, stmt.char_expr, structs, contract, param_name, res)
                 elif isinstance(stmt, Free):
                     if isinstance(stmt.ptr, str) and param_name and stmt.ptr == param_name and contract.tag == "VAL":
@@ -306,6 +310,9 @@ def validate_program(program: Program) -> ValidationResult:
                             )
                     _check_expr(name, stmt.ptr, structs, contract, param_name, res)
                 elif isinstance(stmt, PlotStmt):
+                    res.errors.append(
+                        f"CONTEXT '{name}': PLOT mag alleen in CPU0 gebruikt worden"
+                    )
                     _check_expr(name, stmt.x_expr, structs, contract, param_name, res)
                     _check_expr(name, stmt.y_expr, structs, contract, param_name, res)
                     _check_expr(name, stmt.color_expr, structs, contract, param_name, res)
@@ -397,6 +404,8 @@ def _check_cpu0_expr(
     var_struct_types: dict[str, str],
     res: ValidationResult,
 ) -> None:
+    if isinstance(expr, KeyRead):
+        return
     if isinstance(expr, FieldRead):
         _check_cpu0_field(expr.base, expr.field, structs, var_struct_types, res, indexed=False)
     elif isinstance(expr, FieldIndexRead):
@@ -456,7 +465,11 @@ def _check_expr(
     param_name: str | None,
     res: ValidationResult,
 ) -> None:
-    if isinstance(expr, FieldRead):
+    if isinstance(expr, KeyRead):
+        res.errors.append(
+            f"CONTEXT '{ctx_name}': KEY mag alleen in CPU0 gebruikt worden"
+        )
+    elif isinstance(expr, FieldRead):
         _check_field(ctx_name, expr.base, expr.field, structs, contract, param_name, res, indexed=False)
     elif isinstance(expr, FieldIndexRead):
         _check_field(ctx_name, expr.base, expr.field, structs, contract, param_name, res, indexed=True)

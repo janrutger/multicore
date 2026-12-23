@@ -1,0 +1,184 @@
+MAP {
+    POOL 160
+    SCALE 1000
+
+    CONST NUM_SLOTS = 12
+    CONST IMG_W = 200
+    CONST IMG_H = 200
+    CONST TOTAL_PIXELS = IMG_W * IMG_H
+    CONST STEP_SIZE = 15
+    CONST MAX_ITER = 32
+
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        STRUCT MandelMailbox {
+            pixel_id(0) : VAL
+            px(0) : VAL
+            py(0) : VAL
+            color(0) : VAL
+            status(0) : VAL
+        }
+
+        mb_ptrs[12]
+        heap_buf[256]
+
+        cur_mb(0)
+        cur_pixel(0)
+        active_count(0)
+        done_flag(0)
+
+        idx(0)
+
+        st_val(0)
+        px_val(0)
+        py_val(0)
+        col_val(0)
+        draw_x(0)
+        draw_y(0)
+        draw_col(0)
+    }
+
+    HEAP(heap_buf, 256)
+
+    cur_pixel = 0
+    active_count = 0
+    done_flag = 0
+
+    idx = 0
+    REPEAT UNTIL (idx == NUM_SLOTS) {
+        cur_mb = NEW MandelMailbox
+        cur_mb.pixel_id = 0
+        cur_mb.px = 0
+        cur_mb.py = 0
+        cur_mb.color = 0
+        cur_mb.status = 0
+
+        mb_ptrs[idx] = cur_mb
+        idx = idx + 1
+    }
+
+    REPEAT UNTIL (done_flag == 1) {
+        idx = 0
+        REPEAT UNTIL (idx == NUM_SLOTS) {
+            cur_mb = mb_ptrs[idx]
+            st_val = cur_mb.status
+
+            # 1. Verwerk voltooide slot (status == 2 -> DONE)
+            IF (st_val == 2) {
+                col_val = cur_mb.color
+                px_val = cur_mb.px
+                py_val = cur_mb.py
+
+                IF (col_val == MAX_ITER) {
+                    draw_col = 0
+                } ELSE {
+                    draw_col = (col_val % 15) + 1
+                    draw_x = px_val + 220
+                    draw_y = py_val + 140
+                    PLOT(draw_x, draw_y, draw_col)
+                }
+
+                cur_mb.status = 0
+                active_count = active_count - 1
+            }
+
+            # 2. Vul lege slot (status == 0 -> EMPTY)
+            st_val = cur_mb.status
+            IF (st_val == 0) {
+                IF (TOTAL_PIXELS > cur_pixel) {
+                    cur_mb.pixel_id = cur_pixel
+                    cur_mb.color = 0
+                    cur_mb.status = 1
+
+                    cur_pixel = cur_pixel + 1
+                    active_count = active_count + 1
+
+                    mandel_worker(PTR:cur_mb)
+                }
+            }
+
+            idx = idx + 1
+        }
+
+        IF (cur_pixel == TOTAL_PIXELS) {
+            IF (active_count == 0) {
+                done_flag = 1
+            }
+        }
+    }
+
+    SYNC
+
+    idx = 0
+    REPEAT UNTIL (idx == NUM_SLOTS) {
+        cur_mb = mb_ptrs[idx]
+        FREE(cur_mb)
+        idx = idx + 1
+    }
+}
+
+CONTEXT mandel_worker(ctx_mb) {
+    DECLARE {
+        pid(0)
+        px(0)
+        py(0)
+        cx(0)
+        cy(0)
+        zx(0)
+        zy(0)
+        zx2(0)
+        zy2(0)
+        norm2(0)
+        next_x(0)
+        next_y(0)
+        iters(0)
+        klaar(0)
+    }
+
+    pid = ctx_mb.pixel_id
+    px = pid % IMG_W
+    py = pid / IMG_W
+
+    cx = (px * STEP_SIZE) - 2000
+    cy = (py * STEP_SIZE) - 1500
+
+    zx = 0
+    zy = 0
+    iters = 0
+    klaar = 0
+
+    REPEAT UNTIL (klaar == 1) {
+        zx2 = mulFP(zx, zx)
+        zy2 = mulFP(zy, zy)
+        norm2 = zx2 + zy2
+
+        IF (norm2 > 4000) {
+            klaar = 1
+        } ELSE {
+            next_x = (zx2 - zy2) + cx
+            next_y = mulFP(2 * zx, zy) + cy
+
+            zx = next_x
+            zy = next_y
+            iters = iters + 1
+
+            IF (iters == MAX_ITER) {
+                klaar = 1
+            }
+        }
+    }
+
+    ATOMIC ctx_mb {
+        ctx_mb.px = px
+        ctx_mb.py = py
+        ctx_mb.color = iters
+        ctx_mb.status = 2
+    }
+}

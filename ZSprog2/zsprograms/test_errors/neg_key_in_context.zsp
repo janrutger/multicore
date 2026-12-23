@@ -1,0 +1,26 @@
+MAP {
+    POOL 128
+    MEMORY {
+        PROGRAM 1024
+        SHARED  512
+        PRIVATE 256
+    }
+}
+
+CPU0 {
+    DECLARE {
+        vlag(0)
+    }
+
+    lees_toets(VAL:vlag)
+    SYNC
+}
+
+CONTEXT lees_toets(v) {
+    DECLARE {
+        k(0)
+    }
+
+    k = KEY
+    v = k
+}

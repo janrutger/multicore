@@ -4,7 +4,10 @@
 - `assemblerV3.py`
 - `codeGenV2/emit.py`
 - `codeGenV2/layout.py`
+- `codeGenV2/peephole copy.py`
+- `codeGenV2/peephole.py`
 - `codeGenV2/print_layout.py`
+- `codeGenV2/std_fixpoint.py`
 - `codeGenV2/std_mem.py`
 - `compiler.py`
 - `grammar.lark`
@@ -13,15 +16,9 @@
 - `tools/bundle_context.py`
 - `transformer.py`
 - `validate.py`
-- `zsprograms/test1.zsp`
-- `zsprograms/test1a.zsp`
-- `zsprograms/test1b.zsp`
-- `zsprograms/test1c.zsp`
-- `zsprograms/test1d.zsp`
-- `zsprograms/test2.zsp`
-- `zsprograms/test3.zsp`
-- `zsprograms/test3a.zsp`
-- `zsprograms/test3b.zsp`
+- `zsprograms/FP_test.zsp`
+- `zsprograms/key_test.zsp`
+- `zsprograms/mandelbrotSLOT.zsp`
 - `zsprograms/test_errors/neg_fout1.zsp`
 - `zsprograms/test_errors/neg_fout2.zsp`
 - `zsprograms/test_errors/neg_free_block_field.zsp`
@@ -29,668 +26,19 @@
 - `zsprograms/test_errors/neg_heap_oversize.zsp`
 - `zsprograms/test_errors/neg_heap_scalar.zsp`
 - `zsprograms/test_errors/neg_heap_zero.zsp`
-- `zsprograms/test_suiteV1.zsp`
-
-## Recente wijzigingen
-### git diff --stat
-```text
-Archive.zip                                     |  Bin 848135 -> 0 bytes
- SternZ32A/SternZ32A.py                          |    3 +-
- SternZ32A/postmortem_debugger.py                |    4 +-
- ZSprog/assemblerV2.py                           |  112 --
- ZSprog/assemblerV3.py                           |  136 --
- ZSprog/bankaccout.src                           |   89 -
- ZSprog/codeGen copy.py                          | 1486 ----------------
- ZSprog/codeGen.py                               | 2165 -----------------------
- ZSprog/firmware.bin                             |  722 --------
- ZSprog/grammar.lark                             |  129 --
- ZSprog/make_bin.py                              |   10 -
- ZSprog/mandelbrotSLOT.src                       |  181 --
- ZSprog/mandelbrot_rw.src                        |  148 --
- ZSprog/parser.py                                |   42 -
- ZSprog/pointers_en_geheugenoffsets_in_zsprog.md |  105 --
- ZSprog/post_opt.py                              |  347 ----
- ZSprog/smoke_atomic_msg.asm                     |   77 -
- ZSprog/std_fixpoint.py                          |   76 -
- ZSprog/std_io.py                                |   88 -
- ZSprog/std_mem.py                               |  251 ---
- ZSprog/std_msg.py                               |  108 --
- ZSprog/test.src                                 |   89 -
- ZSprog/test1.src                                |   31 -
- ZSprog/test2.src                                |   52 -
- ZSprog/test3.src                                |   66 -
- ZSprog/test4.src                                |   45 -
- ZSprog/test5.src                                |   54 -
- ZSprog/test6.src                                |   90 -
- ZSprog/test7.src                                |   55 -
- ZSprog/test_rw.src                              |   73 -
- ZSprog/test_struct.src                          |   93 -
- ZSprog/test_struct_heap.src                     |  102 --
- ZSprog/transformer.py                           |  712 --------
- ZSprog/zsprog_taalreferentie-v0.5.md            |  253 ---
- ZSprog/zsprog_taalreferentie-v0.7.md            |  274 ---
- ontwerp_en_eisen_nieuwe_codegen (2).md          |  244 ---
- 36 files changed, 4 insertions(+), 8508 deletions(-)
-```
-
-### git diff
-```diff
-diff --git a/Archive.zip b/Archive.zip
-deleted file mode 100644
-index 71f0af5..0000000
-Binary files a/Archive.zip and /dev/null differ
-diff --git a/SternZ32A/SternZ32A.py b/SternZ32A/SternZ32A.py
-index 93f21aa..6066c7e 100644
---- a/SternZ32A/SternZ32A.py
-+++ b/SternZ32A/SternZ32A.py
-@@ -165,4 +165,5 @@ class SternZ32Mainboard:
-         t_gui_start = time.perf_counter()
-         self.panel.update_cores(self.cpus[0].cores)
-+        self.io_controller.tick()       # Flush the IO-controller
-         # self.root.update_idletasks()
-         self.time_gui += time.perf_counter() - t_gui_start
-@@ -275,5 +276,5 @@ class SternZ32Mainboard:
-         # print("==========================================================\n")
- 
--        debugger = PostMortemDebugger(self.mmu, self.cpus, default_start=2048, default_count=20)
-+        debugger = PostMortemDebugger(self.mmu, self.cpus, default_start=1024, default_count=20)
-         debugger.run()
- 
-diff --git a/SternZ32A/postmortem_debugger.py b/SternZ32A/postmortem_debugger.py
-index 54a5c83..1e799a0 100644
---- a/SternZ32A/postmortem_debugger.py
-+++ b/SternZ32A/postmortem_debugger.py
-@@ -58,8 +58,8 @@ class PostMortemDebugger:
-             elif cmd == "s":
-                 n = int(parts[1]) if len(parts) > 1 else self.default_count
--                self.dump(1024, n, cpu_id=0)
-+                self.dump(2048, n, cpu_id=0)
-             elif cmd == "p":
-                 n = int(parts[1]) if len(parts) > 1 else self.default_count
--                self.dump(2048, n, cpu_id=0)
-+                self.dump(3076, n, cpu_id=0)
-             elif cmd == "m":
-                 if len(parts) < 2:
-diff --git a/ZSprog/assemblerV2.py b/ZSprog/assemblerV2.py
-deleted file mode 100644
-index 9c3520f..0000000
---- a/ZSprog/assemblerV2.py
-+++ /dev/null
-@@ -1,112 +0,0 @@
--# assembler.py
--
--import os
--import sys
--
--STERN_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../SternZ32A"))
--if STERN_DIR not in sys.path:
--    sys.path.insert(0, STERN_DIR)
--
--from opcodes import Op
--
--# Handige mapping voor de registernummers van de Inmos-Z32 CPU
--REGISTERS = {
--    'I': 0, 'R0': 0,
--    'A': 1, 'R1': 1,
--    'B': 2, 'R2': 2,
--    'C': 3, 'R3': 3,
--    'K': 4, 'R4': 4,
--    'L': 5, 'R5': 5,
--    'M': 6, 'R6': 6,
--    'X': 7, 'R7': 7,
--    'Y': 8, 'R8': 8,
--    'Z': 9, 'R9': 9,
--}
--
--def assemble(source_code: str) -> list:
--    """Vertaalt Inmos-Z32 / STERN assembly tekst naar een lijst met machinecode integers."""
--    lines = []
--    
--    # --- STAP 1: Schoonmaken van de code ---
--    for line in source_code.splitlines():
--        # Verwijder comments en spaties aan de randen
--        line = line.split(';')[0].strip()
--        if not line:
--            continue
--        lines.append(line)
--
--    # --- STAP 2: PASS 1 - Labels verzamelen ---
--    labels = {}
--    instruction_lines = []
--    current_address = 0
--
--    for line in lines:
--        if line.endswith(':'):
--            # Dit is een label (bijv. "IO_POLL_LOOP:")
--            label_name = line[:-1].strip()
--            labels[label_name] = current_address
--        else:
--            # Dit is een daadwerkelijke instructie
--            instruction_lines.append(line)
--            current_address += 1
--
--    # --- STAP 3: PASS 2 - Vertalen naar Machinecode ---
--    machine_code = []
--
--    for current_address, line in enumerate(instruction_lines):
--        parts = line.replace(',', ' ').split()
--        mnemonic = parts[0].upper()
--        
--        # Haal de opcode op uit de Op IntEnum
--        if not hasattr(Op, mnemonic):
--            raise SyntaxError(f"Onbekende instructie '{mnemonic}' op adres {current_address}")
--        opcode = int(getattr(Op, mnemonic))
--
--        # FORMAT: ZERO (Geen argumenten, bijv. HALT, NOP en nu ook IOSYNC)
--        if len(parts) == 1:
--            if mnemonic in ['IOSYNC']:
--                # IOSYNC heeft geen argumenten en levert puur de opcode op
--                machine_code.append(opcode)
--            else:
--                machine_code.append(opcode)
--            continue
--
--        # FORMAT: ONE_ADDR (Sprongen naar labels of harde adressen)
--        if mnemonic in ['JMP', 'JMPF', 'JMPT', 'CALL', 'SUCCES', 'FAIL', 'SYNC']:
--            target = parts[1]
--            addr = labels[target] if target in labels else int(target)
--            val = addr * 100 + opcode
--            machine_code.append(val)
--            continue
--
--        # FORMAT: ONE_REG (Bijv: INC K of DEC A)
--        if mnemonic in ['INC', 'DEC', 'RETURN']:
--            reg1_str = parts[1].upper()
--            if reg1_str not in REGISTERS:
--                raise SyntaxError(f"Onbekend register '{reg1_str}' op adres {current_address}")
--            reg1 = REGISTERS[reg1_str]
--            val = reg1 * 100 + opcode 
--            machine_code.append(val)
--            continue
--
--        # FORMAT: TWO_REG_VAL / TWO_REG_ADDR / TWO_REG_REG
--        # (Bijv: LDI A 42, maar nu ook: OUT A 1 of IN B 6)
--        reg1_str = parts[1].upper()
--        if reg1_str not in REGISTERS:
--            raise SyntaxError(f"Onbekend register '{reg1_str}' op adres {current_address}")
--        reg1 = REGISTERS[reg1_str]
--
--        arg2_str = parts[2].upper()
--        
--        # Is het tweede argument een CPU-register? (Bijv. ADD A B)
--        if arg2_str in REGISTERS:
--            reg2 = REGISTERS[arg2_str]
--            val = (reg2 * 10 + reg1) * 100 + opcode
--        else:
--            # Het is een directe waarde, IO-registernummer of een label (Bijv. OUT A 2 of IN B 6)
--            arg2 = labels[arg2_str] if arg2_str in labels else int(arg2_str)
--            val = (arg2 * 10 + reg1) * 100 + opcode
--
--        machine_code.append(val)
--
--    return machine_code
-\ No newline at end of file
-diff --git a/ZSprog/assemblerV3.py b/ZSprog/assemblerV3.py
-deleted file mode 100644
-index cd26b77..0000000
---- a/ZSprog/assemblerV3.py
-+++ /dev/null
-@@ -1,136 +0,0 @@
--# assembler.py
--# assembler.py
--import sys
--import os
--
--# Voeg de specifieke map direct toe aan het zoekpad
--sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../SternZ32A")))
--
--from opcodes import (
--    Op, 
--    FORMAT_ZERO, 
--    FORMAT_ONE_ADDR, 
--    FORMAT_ONE_REG, 
--    FORMAT_TWO_REG_REG, 
--    FORMAT_TWO_REG_VAL
--)
--
--# Handige mapping voor de registernummers
--REGISTERS = {
--    'I': 0, 'R0': 0,
--    'A': 1, 'R1': 1,
--    'B': 2, 'R2': 2,
--    'C': 3, 'R3': 3,
--    'K': 4, 'R4': 4,
--    'L': 5, 'R5': 5,
--    'M': 6, 'R6': 6,
--    'X': 7, 'R7': 7,
--    'Y': 8, 'R8': 8,
--    'Z': 9, 'R9': 9,
--}
--
--def assemble(source_code: str) -> list:
--    """Vertaalt STERN assembly tekst naar een lijst met machinecode integers."""
--    lines = []
--    
--    # --- STAP 1: Schoonmaken van de code ---
--    for line in source_code.splitlines():
--        # Verwijder comments en spaties aan de randen
--        line = line.split(';')[0].strip()
--        if not line:
--            continue
--        lines.append(line)
--
--    # --- STAP 2: PASS 1 - Labels verzamelen ---
--    labels = {}
--    instruction_lines = []
--    current_address = 0
--
--    for line in lines:
--        if line.endswith(':'):
--            # FIX: Altijd naar UPPERCASE om case-sensitivity fouten te voorkomen!
--            label_name = line[:-1].strip().upper()
--            labels[label_name] = current_address
--        else:
--            # Dit is een daadwerkelijke instructie
--            instruction_lines.append(line)
--            current_address += 1
--
--    
--
--    # --- STAP 3: PASS 2 - Vertalen naar STERN Machinecode ---
--    machine_code = []
--
--    for current_address, line in enumerate(instruction_lines):
--        # Haal komma's weg en splits op whitespaces
--        parts = line.replace(',', ' ').split()
--        mnemonic = parts[0].upper()
--        
--        if not hasattr(Op, mnemonic):
--            raise SyntaxError(f"Onbekende instructie '{mnemonic}' op adres {current_address}")
--        
--        op_enum_val = getattr(Op, mnemonic)
--        opcode = int(op_enum_val)
--
--        # === FORMAT: ZERO (Bijv. HALT, NOP, CLOSE, IOSYNC) ===
--        if op_enum_val in FORMAT_ZERO:
--            if len(parts) != 1:
--                raise SyntaxError(f"Instructie '{mnemonic}' verwacht GEEN argumenten op adres {current_address} (gekregen: {len(parts)-1})")
--            machine_code.append(opcode)
--            continue
--
--        # === FORMAT: ONE_ADDR (Bijv. JMP, JMPF, SUCCES, FAIL) ===
--        if op_enum_val in FORMAT_ONE_ADDR:
--            if len(parts) != 2:
--                raise SyntaxError(f"Instructie '{mnemonic}' verwacht exact 1 adres/label op adres {current_address} (gekregen: {len(parts)-1})")
--            target = parts[1].upper()
--            
--            addr = labels[target] if target in labels else int(target)
--            val = addr * 100 + opcode
--            machine_code.append(val)
--            continue
--
--        # === FORMAT: ONE_REG (Bijv: INC K of DEC A of RETURN A) ===
--        if op_enum_val in FORMAT_ONE_REG:
--            if len(parts) != 2:
--                raise SyntaxError(f"Instructie '{mnemonic}' verwacht exact 1 register op adres {current_address} (gekregen: {len(parts)-1})")
--            reg1_str = parts[1].upper()
--            if reg1_str not in REGISTERS:
--                raise SyntaxError(f"Onbekend register '{reg1_str}' op adres {current_address}")
--            reg1 = REGISTERS[reg1_str]
--            
--            val = reg1 * 100 + opcode
--            machine_code.append(val)
--            continue
--
--        # === FORMAT: TWO_REG_REG en TWO_REG_VAL (LDI, ADD, STO, CONTEXT, etc.) ===
--        if op_enum_val in FORMAT_TWO_REG_REG or op_enum_val in FORMAT_TWO_REG_VAL:
--            if len(parts) != 3:
--                raise SyntaxError(f"Instructie '{mnemonic}' verwacht exact 2 argumenten op adres {current_address} (gekregen: {len(parts)-1})")
--            
--            reg1_str = parts[1].upper()
--            if reg1_str not in REGISTERS:
--                raise SyntaxError(f"Onbekend register '{reg1_str}' op adres {current_address}")
--            reg1 = REGISTERS[reg1_str]
--
--            arg2_str = parts[2].upper()
--            
--            # Is het tweede argument een register? (Bijv. ADD A B)
--            if arg2_str in REGISTERS:
--                # Extra check: Als het formaat uitsluitend een DIRECTE WAARDE vereist, kun je hier optioneel nog strenger valideren
--                reg2 = REGISTERS[arg2_str]
--                val = (reg2 * 10 + reg1) * 100 + opcode
--            else:
--                # Het is een waarde, IO-poort of label (Bijv. LDI A 42, CONTEXT A THREAD_START)
--                try:
--                    arg2 = labels[arg2_str] if arg2_str in labels else int(arg2_str)
--                except ValueError:
--                    raise SyntaxError(f"Ongeldig tweede argument '{arg2_str}' (geen register, label of integer) op adres {current_address}")
--                val = (arg2 * 10 + reg1) * 100 + opcode
--
--            machine_code.append(val)
--            continue
--
--        raise SyntaxError(f"Instructie '{mnemonic}' is niet gekoppeld aan een bekend formaat op adres {current_address}")
--
--    return machine_code
-\ No newline at end of file
-diff --git a/ZSprog/bankaccout.src b/ZSprog/bankaccout.src
-deleted file mode 100644
-index bd9dd0a..0000000
---- a/ZSprog/bankaccout.src
-+++ /dev/null
-@@ -1,89 +0,0 @@
--MAP {
--    USE std_io, std_fixedpoint
--    SCALE 1000
--    POOL 160
--
--    MEMORY {
--        PROGRAM 1024
--        SHARED  1024
--        PRIVATE 512
--    }
--}
--
--CPU0 {
--    DECLARE {
--        STRUCT TellerContract {
--            teller(0)
--            stap(5)
--            totaal(0)
--        }
--
--        res[2]
--
--        heap_buf[256]
--        contract(0)
--        eind_teller(0)
--        eind_totaal(0)
--    }
--
--    res[0] = 0
--    res[1] = 0
--
--    HEAP(heap_buf, 256)
--
--    contract = NEW TellerContract
--    contract.totaal = 100
--
--    # Start 3 workers die via ATOMIC op de struct-pointer `contract` werken
--    REPEAT TIMES 3 {
--        worker contract
--    }
--
--    SYNC
--
--    # Na ALLSYNC zijn alle workers klaar
--    eind_teller = contract.teller
--    eind_totaal = contract.totaal
--
--
--
--    # Verwacht: teller = 15 (3 * 5) en totaal = 115 (100 + 3 * 5)
--    IF (eind_teller == 15) {
--        IF (eind_totaal == 115) {
--            PRTC(79)
--        } ELSE {
--            PRTC(69)
--        }
--    } ELSE {
--        PRTC(69)
--    }
--
--    res[0] = eind_teller
--    res[1] = eind_totaal
--
--    FREE(contract)
--}
--
--CONTEXT worker(job) {
--    DECLARE {
--        STRUCT LokaleDoos {
--            delta(0)
--            extra(2)
--        }
--
--        doos(0)
--        huidig(0)
--    }
--
--    # Test ook STRUCT + NEW + punt-velden binnen een CONTEXT
--    doos = NEW LokaleDoos
--    doos.delta = job.stap
--    huidig = doos.delta + doos.extra
--    FREE(doos)
--
--    # Veilig bijwerken van velden in het meegegeven struct-contract
--    ATOMIC job {
--        job.teller = job.teller + job.stap
--        job.totaal = job.totaal + job.stap
--    }
--}
-\ No newline at end of file
-diff --git a/ZSprog/codeGen copy.py b/ZSprog/codeGen copy.py
-deleted file mode 100644
-index d5c6d4d..0000000
---- a/ZSprog/codeGen copy.py	
-+++ /dev/null
-@@ -1,1486 +0,0 @@
--# codeGen.py
--from dataclasses import dataclass
--from transformer import (
--    Program,
--    Block,
--    Assign,
--    IndexAssign,
--    IndexRead,
--    Poke,
--    BinOp,
--    ToFp,
--    FromFp,
--    MulFp,
--    DivFp,
--    Alloc,
--    Free,
--    HeapInit,
--    ContextCall,
--    AtomicBlock,
--    Cond,
--    IfStmt,
--    RepeatTimes,
--    RepeatUntil,
--    MatchStmt,
--    MatchValueArm,
--    MatchCondArm,
--    MatchDefaultArm,
--    KeyRead,
--    PrtcStmt,
--    PlotStmt,
--)
--from assemblerV3 import assemble
--from std_mem import StdMemEmitter, PrivateSlotEmitter
--from std_io import StdIoEmitter
--from std_fixpoint import StdFixedPointEmitter
--
--ALL_REGS = ("I", "A", "B", "C", "K", "L", "M", "X", "Y", "Z")
--SLOT_BASE_REG = "X"
--PAYLOAD_OFFSET = 3  # 3 headerwoorden in std_mem (+0 lock, +1 status, +2 size)
--SLOT_HEADER_SIZE = 4
--MAX_SLOTS_PER_CPU = 3
--SLOT_ID_OFFSET = 1
--SLOT_BODY_OFFSET = 2  # +0 slot_base (in X), +1 slot_id, +2.. lokale vars & temps
--HEAP_HEADER_SIZE = 3  # +0 lock, +1 status, +2 size
--
--
--@dataclass
--class VarEntry:
--    name: str
--    addr: int | None = None
--    slot_offset: int | None = None
--    size: int = 1
--    segment: str = "PRIVATE"
--    kind: str = "scalar"  # "scalar" | "pointer" | "block"
--    payload_offset: int = 0
--
--
--class SymbolTable:
--    def __init__(self) -> None:
--        self._entries: dict[str, VarEntry] = {}
--
--    def declare(
--        self,
--        name: str,
--        *,
--        addr: int | None = None,
--        slot_offset: int | None = None,
--        size: int = 1,
--        segment: str = "PRIVATE",
--        kind: str = "scalar",
--        payload_offset: int = 0,
--    ) -> VarEntry:
--        if name in self._entries:
--            raise NameError(f"Variabele '{name}' is al gedeclareerd")
--        entry = VarEntry(
--            name=name,
--            addr=addr,
--            slot_offset=slot_offset,
--            size=size,
--            segment=segment,
--            kind=kind,
--            payload_offset=payload_offset,
--        )
--        self._entries[name] = entry
--        return entry
--
--    def get(self, name: str) -> VarEntry:
--        if name not in self._entries:
--            raise NameError(f"Onbekende variabele '{name}'")
--        return self._entries[name]
--
--
--class TempAllocator:
--    """Beheert tijdelijke slots (als vaste adressen voor CPU0 of relatieve offsets voor CONTEXT)."""
--
--    def __init__(self, start_val: int, end_val: int) -> None:
--        self._next_val = start_val
--        self._end_val = end_val
--        self._free_list: list[int] = []
--
--    def acquire(self) -> int:
--        if self._free_list:
--            return self._free_list.pop()
--        if self._next_val > self._end_val:
--            raise MemoryError("PRIVATE-slotlimiet overschreden voor tijdelijke slots")
--        val = self._next_val
--        self._next_val += 1
--        return val
--
--    def release(self, val: int) -> None:
--        self._free_list.append(val)
--
--
--@dataclass(frozen=True)
--class SlotLayout:
--    """Beschrijft de PRIVATE-slotindeling voor een CPU (4-woorden header + 3 slots)."""
--
--    priv_start: int
--    priv_end: int
--    pool_size: int
--
--    @property
--    def priv_total_size(self) -> int:
--        return self.priv_end - self.priv_start + 1
--
--    @property
--    def slots_base_start(self) -> int:
--        return self.priv_start + SLOT_HEADER_SIZE
--
--    def slot_bounds(self, slot_index: int) -> tuple[int, int]:
--        if not (0 <= slot_index < MAX_SLOTS_PER_CPU):
--            raise ValueError(
--                f"Ongeldige slot_index {slot_index} (moet 0..{MAX_SLOTS_PER_CPU - 1} zijn)"
--            )
--        base = self.slots_base_start + slot_index * self.pool_size
--        limit = base + self.pool_size - 1
--        return base, limit
--
--
--def _resolve_memory_bounds(program: Program) -> tuple[int, int, int, int]:
--    """Geeft (shared_start, shared_end, private_start, private_end) op basis van MAP."""
--    sizes = {entry.section.upper(): entry.size for entry in program.map_config.memory}
--    prog_size = sizes.get("PROGRAM", 1024)
--    shared_size = sizes.get("SHARED", 1024)
--    private_size = sizes.get("PRIVATE", 512)
--
--    shared_start = prog_size
--    shared_end = shared_start + shared_size - 1
--    private_start = prog_size + shared_size
--    private_end = private_start + private_size - 1
--    return shared_start, shared_end, private_start, private_end
--
--
--def _build_slot_layout(program: Program, priv_start: int, priv_end: int) -> SlotLayout:
--    priv_total_size = priv_end - priv_start + 1
--    pool_size = program.map_config.pool
--    if pool_size is None:
--        pool_size = max(1, (priv_total_size - SLOT_HEADER_SIZE) // MAX_SLOTS_PER_CPU)
--    if pool_size < 1:
--        raise ValueError("POOL moet minimaal 1 woord zijn")
--
--    layout = SlotLayout(priv_start=priv_start, priv_end=priv_end, pool_size=pool_size)
--
--    _, slot0_limit = layout.slot_bounds(0)
--    if slot0_limit > priv_end:
--        raise MemoryError(
--            f"POOL ({pool_size}) + {SLOT_HEADER_SIZE} headerwoorden past niet in PRIVATE ({priv_total_size} woorden)"
--        )
--
--    total_needed_3_slots = SLOT_HEADER_SIZE + (MAX_SLOTS_PER_CPU * pool_size)
--    if total_needed_3_slots > priv_total_size:
--        print(
--            f"WAARSCHUWING: {SLOT_HEADER_SIZE} header + {MAX_SLOTS_PER_CPU}x POOL ({pool_size}) = "
--            f"{total_needed_3_slots} woorden past niet in PRIVATE ({priv_total_size} woorden)."
--        )
--
--    return layout
--
--
--def _emit_save_reg(src_reg: str, save_reg: str, forbidden: set[str], lines: list[str]) -> None:
--    if save_reg == SLOT_BASE_REG or save_reg in forbidden or save_reg == src_reg:
--        raise ValueError(f"Ongeldig save_reg '{save_reg}' voor '{src_reg}'")
--    lines.append(f"LD {save_reg} {src_reg}")
--
--
--def _emit_restore_reg(dst_reg: str, save_reg: str, lines: list[str]) -> None:
--    lines.append(f"LD {dst_reg} {save_reg}")
--
--
--def _emit_init_all_registers(lines: list[str], exclude: set[str] | None = None) -> None:
--    """Initialiseert architecturale registers op 0 (met optionele uitsluitingen)."""
--    skipped = exclude or set()
--    lines.append("; --- init all registers ---")
--    for reg in ALL_REGS:
--        if reg not in skipped:
--            lines.append(f"LDI {reg} 0")
--
--
--def _pick_distinct_reg(
--    preferred: str,
--    live_regs: set[str],
--    extra_blocked: set[str] | None = None,
--) -> str:
--    blocked = live_regs | {SLOT_BASE_REG} | (extra_blocked or set())
--    if preferred not in blocked:
--        return preferred
--    for cand in ("K", "L", "M", "C", "B", "A", "Y", "Z"):
--        if cand not in blocked:
--            return cand
--    raise RuntimeError("Geen vrij scratch-register beschikbaar")
--
--
--def _emit_set_i_to_slot_base(lines: list[str]) -> None:
--    """
--    Zet I op slot_ba
-```
+- `zsprograms/test_errors/neg_key_in_context.zsp`
+- `zsprograms/test_errors/neg_plot_in_context.zsp`
+- `zsprograms/test_errors/neg_prtc_in_context.zsp`
+- `zsprograms/test_version1/test1.zsp`
+- `zsprograms/test_version1/test1a.zsp`
+- `zsprograms/test_version1/test1b.zsp`
+- `zsprograms/test_version1/test1c.zsp`
+- `zsprograms/test_version1/test1d.zsp`
+- `zsprograms/test_version1/test2.zsp`
+- `zsprograms/test_version1/test3.zsp`
+- `zsprograms/test_version1/test3a.zsp`
+- `zsprograms/test_version1/test3b.zsp`
+- `zsprograms/test_version1/test_suiteV1.zsp`
 
 ## `assemblerV3.py`
 ```py
@@ -870,11 +218,13 @@ from transformer import (
     PlotStmt,
     HeapInit,
     Alloc,
+    KeyRead,
     Free,
 )
 from validate import ValidationResult
 from layout import LayoutResult
 from std_mem import PrivateSlotEmitter, StdMemEmitter
+from std_fixpoint import StdFixedPointEmitter
 
 SLOT_BASE_REG = "X"
 SLOT_ID_OFFSET = 1
@@ -919,6 +269,9 @@ class EmitterV2:
             if b.declare
             for s in b.declare.structs
         }
+
+        self._fp_emitter: StdFixedPointEmitter | None = None
+
         self._ctx_param_tags: dict[str, str] = {}
         self._ctx_ptr_params: set[str] = set()
         self._loop_frame_stack: list[int] = []
@@ -1056,6 +409,7 @@ class EmitterV2:
     def _emit_set_i_to_slot_base(self) -> None:
         self._emit("LDI I, 0")
         self._emit(f"ADD I, {SLOT_BASE_REG}")
+        # self._emit(f"LD I, {SLOT_BASE_REG}")
 
     def _emit_frame_load(self, offset: int, dst: str, comment: str = "") -> None:
         self._emit_set_i_to_slot_base()
@@ -1136,6 +490,16 @@ class EmitterV2:
             for raw in self.lines
             if (s := raw.split(";", 1)[0].strip()) and not s.endswith(":")
         )
+
+    def _get_fp_emitter(self) -> StdFixedPointEmitter | None:
+        if self._fp_emitter is not None:
+            return self._fp_emitter
+        scale = self.layout.scale
+        if scale is None or not isinstance(scale, int) or isinstance(scale, bool) or scale < 1:
+            self.errors.append("Fixed-point operatie vereist SCALE > 0 in MAP")
+            return None
+        self._fp_emitter = StdFixedPointEmitter(scale=scale)
+        return self._fp_emitter
 
     def _slot_addr(self, name: str) -> int | None:
         slot = self.layout.cpu0_slots.get(name)
@@ -1586,9 +950,12 @@ class EmitterV2:
             self._emit(f"LDI I, {HEAP_HEADER_SIZE + field_off}")
             self._emit(f"ADD I, {ptr_reg}")
             self._emit(f"LDX {ptr_reg}, 0")
+            # if ftype == "PTR":
+            #     self._emit(f"LDI I, {HEAP_HEADER_SIZE}")
+            #     self._emit("ADD I, {ptr_reg}".replace("{ptr_reg}", ptr_reg))
             if ftype == "PTR":
                 self._emit(f"LDI I, {HEAP_HEADER_SIZE}")
-                self._emit("ADD I, {ptr_reg}".replace("{ptr_reg}", ptr_reg))
+                self._emit(f"ADD I, {ptr_reg}")
             else:
                 self._emit(f"LD I, {ptr_reg}")
             self._emit(f"ADD I, {idx_reg}")
@@ -1610,6 +977,13 @@ class EmitterV2:
             if addr is not None:
                 self._emit_expr_to_reg(expr.index, "I")
                 self._emit(f"LDX {dst}, {addr}  ; {expr.base}[i]")
+
+        elif isinstance(expr, KeyRead):
+            if self._active_ctx is not None:
+                self.errors.append("KEY mag alleen in CPU0 gebruikt worden")
+                return
+            self._emit("IOSYNC")
+            self._emit(f"IN {dst}, 6")
 
         elif isinstance(expr, UnaryOp):
             self._emit_expr_to_reg(expr.operand, dst)
@@ -1638,32 +1012,52 @@ class EmitterV2:
                 self.errors.append(f"Onbekende binaire operator: {stmt_or_expr.op}")
 
         elif isinstance(expr, ToFp):
-            scale = self.layout.scale or 1
+            fp = self._get_fp_emitter()
+            if fp is None:
+                return
             self._emit_expr_to_reg(expr.value, dst)
-            self._emit(f"MULI {dst}, {scale}")
+            fp.emit_to_fp(dst, self.lines)
+            self._sync_pc_from_lines()
 
         elif isinstance(expr, FromFp):
-            scale = self.layout.scale or 1
+            fp = self._get_fp_emitter()
+            if fp is None:
+                return
             self._emit_expr_to_reg(expr.value, dst)
-            self._emit(f"DIVI {dst}, {scale}")
+            fp.emit_from_fp(dst, self.lines)
+            self._sync_pc_from_lines()
 
         elif isinstance(expr, MulFp):
-            scale = self.layout.scale or 1
-            half = scale // 2
-            tmp = "K" if dst != "K" else "L"
-            self._emit_expr_to_reg(expr.left, dst)
-            self._emit_expr_to_reg(expr.right, tmp)
-            self._emit(f"MUL {dst}, {tmp}")
-            self._emit(f"ADDI {dst}, {half}")
-            self._emit(f"DIVI {dst}, {scale}")
+            fp = self._get_fp_emitter()
+            if fp is None:
+                return
+            scope_key = self._active_ctx or "__cpu0__"
+            rhs_slot = self._alloc_loop_slot(scope_key)
+            try:
+                self._emit_expr_to_reg(expr.right, "M")
+                self._emit_frame_store(rhs_slot, "M", "mulFP rhs")
+                self._emit_expr_to_reg(expr.left, dst)
+                self._emit_frame_load(rhs_slot, "K", "mulFP rhs")
+                fp.emit_mul_fp(dst, "K", self.lines)
+                self._sync_pc_from_lines()
+            finally:
+                self._release_loop_slot(scope_key, rhs_slot)
 
         elif isinstance(expr, DivFp):
-            scale = self.layout.scale or 1
-            tmp = "K" if dst != "K" else "L"
-            self._emit_expr_to_reg(expr.left, dst)
-            self._emit_expr_to_reg(expr.right, tmp)
-            self._emit(f"MULI {dst}, {scale}")
-            self._emit(f"DIV {dst}, {tmp}")
+            fp = self._get_fp_emitter()
+            if fp is None:
+                return
+            scope_key = self._active_ctx or "__cpu0__"
+            rhs_slot = self._alloc_loop_slot(scope_key)
+            try:
+                self._emit_expr_to_reg(expr.right, "M")
+                self._emit_frame_store(rhs_slot, "M", "divFP rhs")
+                self._emit_expr_to_reg(expr.left, dst)
+                self._emit_frame_load(rhs_slot, "K", "divFP rhs")
+                fp.emit_div_fp(dst, "K", self.lines)
+                self._sync_pc_from_lines()
+            finally:
+                self._release_loop_slot(scope_key, rhs_slot)
 
         elif isinstance(expr, Alloc):
             if self._heap_emitter is None:
@@ -1920,6 +1314,643 @@ def build_layout(
     return res
 ```
 
+## `codeGenV2/peephole copy.py`
+```py
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+from typing import Callable
+
+BARRIER_OPCODES = {
+    "LOCK",
+    "UNLOCK",
+    "LOCKP",
+    "UNLOCKP",
+    "IOSYNC",
+    "ALLSYNC",
+    "SYNC",
+    "RCONTEXT",
+    "CONTEXT",
+    "SUCCES",
+    "FAIL",
+    "HALT",
+    "AUTOCLOSE",
+}
+
+WRITE_OPCODES = {
+    "LDI",
+    "LD",
+    "ADD",
+    "SUB",
+    "MUL",
+    "DIV",
+    "MOD",
+    "ADDI",
+    "MULI",
+    "DIVI",
+    "INC",
+    "DEC",
+    "IN",
+    "LDX",
+}
+
+_LABEL_ONLY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:\s*$")
+
+
+@dataclass(frozen=True)
+class Instr:
+    op: str
+    args: tuple[str, ...]
+    comment: str
+    indent: str
+    raw: str
+
+
+@dataclass
+class PeepholeStats:
+    passes: int = 0
+    removed_noop_moves: int = 0
+    folded_frame_base_to_ld: int = 0
+    removed_redundant_frame_base: int = 0
+    removed_redundant_zero: int = 0
+
+    @property
+    def total_removed(self) -> int:
+        return (
+            self.removed_noop_moves
+            + self.folded_frame_base_to_ld
+            + self.removed_redundant_frame_base
+            + self.removed_redundant_zero
+        )
+
+
+PeepholeRule = Callable[[list[str], int, PeepholeStats], tuple[list[str], int, bool] | None]
+
+
+def split_code_and_comment(line: str) -> tuple[str, str]:
+    if ";" not in line:
+        return line.strip(), ""
+    code, comment = line.split(";", 1)
+    return code.strip(), comment.strip()
+
+
+def parse_instr(line: str) -> Instr | None:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or stripped.startswith(";"):
+        return None
+    if stripped.endswith(":"):
+        return None
+
+    code, comment = split_code_and_comment(stripped)
+    if not code:
+        return None
+
+    # Laat regels met een inline label voorlopig met rust
+    if ":" in code:
+        return None
+
+    parts = [p for p in re.split(r"[\s,]+", code) if p]
+    if not parts:
+        return None
+
+    indent = line[: len(line) - len(line.lstrip(" \t"))] or "    "
+    op = parts[0].upper()
+    args = tuple(p.upper() for p in parts[1:])
+    return Instr(op=op, args=args, comment=comment, indent=indent, raw=line)
+
+
+def is_barrier(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or stripped.startswith(";"):
+        return True
+    if stripped.endswith(":") or _LABEL_ONLY_RE.match(stripped):
+        return True
+    if stripped.startswith("@") or stripped.upper().startswith("LABEL "):
+        return True
+
+    instr = parse_instr(line)
+    if instr is None:
+        return True
+    if instr.op in BARRIER_OPCODES or instr.op.startswith("JMP"):
+        return True
+    return False
+
+
+def _written_regs(instr: Instr) -> set[str]:
+    if not instr.args:
+        return set()
+    if instr.op in WRITE_OPCODES:
+        return {instr.args[0]}
+    return set()
+
+
+def _rule_noop_move(
+    lines: list[str],
+    idx: int,
+    stats: PeepholeStats,
+) -> tuple[list[str], int, bool] | None:
+    """Stap 1: verwijder triviale `LD r, r` zonder commentaar."""
+    instr = parse_instr(lines[idx])
+    if instr is None:
+        return None
+    if instr.op == "LD" and len(instr.args) == 2 and instr.args[0] == instr.args[1] and not instr.comment:
+        stats.removed_noop_moves += 1
+        return [], idx + 1, True
+    return None
+
+
+def _rule_fold_frame_base(
+    lines: list[str],
+    idx: int,
+    stats: PeepholeStats,
+) -> tuple[list[str], int, bool] | None:
+    """Stap 2: vouw `LDI I, 0` + `ADD I, X` om naar `LD I, X`."""
+    if idx + 1 >= len(lines):
+        return None
+    if is_barrier(lines[idx + 1]):
+        return None
+
+    i1 = parse_instr(lines[idx])
+    i2 = parse_instr(lines[idx + 1])
+    if i1 is None or i2 is None:
+        return None
+
+    if (
+        i1.op == "LDI"
+        and i1.args == ("I", "0")
+        and i2.op == "ADD"
+        and i2.args == ("I", "X")
+    ):
+        note = i1.comment or i2.comment
+        suffix = f" ; {note}" if note else ""
+        stats.folded_frame_base_to_ld += 1
+        return [f"{i1.indent}LD I, X{suffix}"], idx + 2, True
+    return None
+
+
+RULES: tuple[PeepholeRule, ...] = (
+    _rule_noop_move,
+    _rule_fold_frame_base,
+)
+
+
+def _run_single_pass(lines: list[str], stats: PeepholeStats) -> tuple[list[str], bool]:
+    out: list[str] = []
+    changed = False
+    frame_base_valid = False
+    zero_regs: set[str] = set()
+    i = 0
+    n = len(lines)
+
+    while i < n:
+        line = lines[i]
+        if is_barrier(line):
+            frame_base_valid = False
+            zero_regs.clear()
+            out.append(line)
+            i += 1
+            continue
+
+        matched = False
+        for rule in RULES:
+            result = rule(lines, i, stats)
+            if result is not None:
+                replacement, next_idx, rule_changed = result
+                # Als stap 2 net `LD I, X` heeft gemaakt, direct meenemen in frame_base_valid
+                if len(replacement) == 1:
+                    rep_instr = parse_instr(replacement[0])
+                    if rep_instr is not None and rep_instr.op == "LD" and rep_instr.args == ("I", "X"):
+                        zero_regs.discard("I")
+                        if frame_base_valid and not rep_instr.comment:
+                            stats.removed_redundant_frame_base += 1
+                            changed = True
+                            i = next_idx
+                            matched = True
+                            break
+                        frame_base_valid = True
+                out.extend(replacement)
+                i = next_idx
+                changed = changed or rule_changed
+                matched = True
+                break
+
+        if matched:
+            continue
+
+        instr = parse_instr(line)
+        if instr is not None:
+            # Stap 4: blok-lokale zero-tracking op `LDI r, 0`
+            if instr.op == "LDI" and len(instr.args) == 2 and instr.args[1] == "0":
+                reg = instr.args[0]
+                if reg in zero_regs and not instr.comment:
+                    stats.removed_redundant_zero += 1
+                    changed = True
+                    i += 1
+                    continue
+                zero_regs.add(reg)
+                if reg == "I":
+                    frame_base_valid = False
+                out.append(line)
+                i += 1
+                continue
+
+            # Eerst registers die door deze instructie worden geschreven uit zero_regs halen
+            written = _written_regs(instr)
+            if written:
+                zero_regs.difference_update(written)
+
+            # Stap 3: blok-lokale deduplicatie van `LD I, X`
+            if instr.op == "LD" and instr.args == ("I", "X"):
+                if frame_base_valid and not instr.comment:
+                    stats.removed_redundant_frame_base += 1
+                    changed = True
+                    i += 1
+                    continue
+                frame_base_valid = True
+            elif instr.op == "ADD" and instr.args == ("I", "X"):
+                frame_base_valid = True
+            elif "I" in written or "X" in written:
+                frame_base_valid = False
+
+        out.append(line)
+        i += 1
+
+    return out, changed
+
+
+def optimize_lines(lines: list[str], max_passes: int = 3) -> tuple[list[str], PeepholeStats]:
+    """
+    Minimale, barrière-bewuste peephole-optimizer op symbolische ASM-regels.
+    Draait vóór label-resolutie.
+    """
+    stats = PeepholeStats()
+    current = list(lines)
+
+    for pass_idx in range(max_passes):
+        stats.passes = pass_idx + 1
+        current, changed = _run_single_pass(current, stats)
+        if not changed:
+            break
+
+    return current, stats
+```
+
+## `codeGenV2/peephole.py`
+```py
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+from typing import Callable
+
+BARRIER_OPCODES = {
+    "LOCK",
+    "UNLOCK",
+    "LOCKP",
+    "UNLOCKP",
+    "IOSYNC",
+    "ALLSYNC",
+    "SYNC",
+    "RCONTEXT",
+    "CONTEXT",
+    "SUCCES",
+    "FAIL",
+    "HALT",
+    "AUTOCLOSE",
+}
+
+WRITE_OPCODES = {
+    "LDI",
+    "LD",
+    "ADD",
+    "SUB",
+    "MUL",
+    "DIV",
+    "MOD",
+    "ADDI",
+    "MULI",
+    "DIVI",
+    "INC",
+    "DEC",
+    "IN",
+    "LDX",
+}
+
+_LABEL_ONLY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:\s*$")
+
+
+@dataclass(frozen=True)
+class Instr:
+    op: str
+    args: tuple[str, ...]
+    comment: str
+    indent: str
+    raw: str
+
+
+@dataclass
+class PeepholeStats:
+    passes: int = 0
+    removed_noop_moves: int = 0
+    folded_frame_base_to_ld: int = 0
+    removed_redundant_frame_base: int = 0
+    removed_redundant_zero: int = 0
+    folded_add_k_to_addi: int = 0
+
+    @property
+    def total_removed(self) -> int:
+        return (
+            self.removed_noop_moves
+            + self.folded_frame_base_to_ld
+            + self.removed_redundant_frame_base
+            + self.removed_redundant_zero
+            + self.folded_add_k_to_addi
+        )
+
+
+PeepholeRule = Callable[[list[str], int, PeepholeStats], tuple[list[str], int, bool] | None]
+
+
+def split_code_and_comment(line: str) -> tuple[str, str]:
+    if ";" not in line:
+        return line.strip(), ""
+    code, comment = line.split(";", 1)
+    return code.strip(), comment.strip()
+
+
+def parse_instr(line: str) -> Instr | None:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or stripped.startswith(";"):
+        return None
+    if stripped.endswith(":"):
+        return None
+
+    code, comment = split_code_and_comment(stripped)
+    if not code:
+        return None
+
+    # Laat regels met een inline label voorlopig met rust
+    if ":" in code:
+        return None
+
+    parts = [p for p in re.split(r"[\s,]+", code) if p]
+    if not parts:
+        return None
+
+    indent = line[: len(line) - len(line.lstrip(" \t"))] or "    "
+    op = parts[0].upper()
+    args = tuple(p.upper() for p in parts[1:])
+    return Instr(op=op, args=args, comment=comment, indent=indent, raw=line)
+
+
+def is_barrier(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or stripped.startswith(";"):
+        return True
+    if stripped.endswith(":") or _LABEL_ONLY_RE.match(stripped):
+        return True
+    if stripped.startswith("@") or stripped.upper().startswith("LABEL "):
+        return True
+
+    instr = parse_instr(line)
+    if instr is None:
+        return True
+    if instr.op in BARRIER_OPCODES or instr.op.startswith("JMP"):
+        return True
+    return False
+
+
+def _written_regs(instr: Instr) -> set[str]:
+    if not instr.args:
+        return set()
+    if instr.op in WRITE_OPCODES:
+        return {instr.args[0]}
+    return set()
+
+
+def _reg_is_live_later_in_block(lines: list[str], start_idx: int, reg: str) -> bool:
+    """Geeft True als `reg` binnen het huidige blok wordt gelezen vóór een write naar `reg`."""
+    reg = reg.upper()
+    for j in range(start_idx, len(lines)):
+        if is_barrier(lines[j]):
+            return False
+        instr = parse_instr(lines[j])
+        if instr is None:
+            return True
+        op = instr.op
+        args = instr.args
+
+        # Reads van `reg`
+        if op == "OUT" and args and args[0] == reg:
+            return True
+        if op in {"ADD", "SUB", "MUL", "DIV", "MOD", "TSTE", "TSTG"} and reg in args[1:]:
+            return True
+        if op == "LD" and len(args) == 2 and args[1] == reg:
+            return True
+        if op in {"STX", "RCONTEXT", "CONTEXT"} and reg in args:
+            return True
+
+        # Writes naar `reg` doden een eerdere waarde
+        if op in WRITE_OPCODES and args and args[0] == reg:
+            return False
+        if op in {"INC", "DEC"} and args and args[0] == reg:
+            return False
+
+    return False
+
+
+def _rule_noop_move(
+    lines: list[str],
+    idx: int,
+    stats: PeepholeStats,
+) -> tuple[list[str], int, bool] | None:
+    """Stap 1: verwijder triviale `LD r, r` zonder commentaar."""
+    instr = parse_instr(lines[idx])
+    if instr is None:
+        return None
+    if instr.op == "LD" and len(instr.args) == 2 and instr.args[0] == instr.args[1] and not instr.comment:
+        stats.removed_noop_moves += 1
+        return [], idx + 1, True
+    return None
+
+
+def _rule_fold_frame_base(
+    lines: list[str],
+    idx: int,
+    stats: PeepholeStats,
+) -> tuple[list[str], int, bool] | None:
+    """Stap 2: vouw `LDI I, 0` + `ADD I, X` om naar `LD I, X`."""
+    if idx + 1 >= len(lines):
+        return None
+    if is_barrier(lines[idx + 1]):
+        return None
+
+    i1 = parse_instr(lines[idx])
+    i2 = parse_instr(lines[idx + 1])
+    if i1 is None or i2 is None:
+        return None
+
+    if (
+        i1.op == "LDI"
+        and i1.args == ("I", "0")
+        and i2.op == "ADD"
+        and i2.args == ("I", "X")
+    ):
+        note = i1.comment or i2.comment
+        suffix = f" ; {note}" if note else ""
+        stats.folded_frame_base_to_ld += 1
+        return [f"{i1.indent}LD I, X{suffix}"], idx + 2, True
+    return None
+
+
+def _rule_fold_add_k_to_addi(
+    lines: list[str],
+    idx: int,
+    stats: PeepholeStats,
+) -> tuple[list[str], int, bool] | None:
+    """Stap 5: vouw `LDI K, c` + `ADD A, K` om naar `ADDI A, c` als `K` daarna niet live is."""
+    if idx + 1 >= len(lines):
+        return None
+    if is_barrier(lines[idx + 1]):
+        return None
+
+    i1 = parse_instr(lines[idx])
+    i2 = parse_instr(lines[idx + 1])
+    if i1 is None or i2 is None:
+        return None
+
+    if (
+        i1.op == "LDI"
+        and len(i1.args) == 2
+        and i1.args[0] == "K"
+        and i2.op == "ADD"
+        and i2.args == ("A", "K")
+    ):
+        imm = i1.args[1]
+        if not imm.lstrip("-").isdigit():
+            return None
+        if _reg_is_live_later_in_block(lines, idx + 2, "K"):
+            return None
+
+        note = i1.comment or i2.comment
+        suffix = f" ; {note}" if note else ""
+        stats.folded_add_k_to_addi += 1
+        return [f"{i1.indent}ADDI A, {imm}{suffix}"], idx + 2, True
+    return None
+
+
+RULES: tuple[PeepholeRule, ...] = (
+    _rule_noop_move,
+    _rule_fold_frame_base,
+    _rule_fold_add_k_to_addi,
+)
+
+
+def _run_single_pass(lines: list[str], stats: PeepholeStats) -> tuple[list[str], bool]:
+    out: list[str] = []
+    changed = False
+    frame_base_valid = False
+    zero_regs: set[str] = set()
+    i = 0
+    n = len(lines)
+
+    while i < n:
+        line = lines[i]
+        if is_barrier(line):
+            frame_base_valid = False
+            zero_regs.clear()
+            out.append(line)
+            i += 1
+            continue
+
+        matched = False
+        for rule in RULES:
+            result = rule(lines, i, stats)
+            if result is not None:
+                replacement, next_idx, rule_changed = result
+                # Als stap 2 net `LD I, X` heeft gemaakt, direct meenemen in frame_base_valid
+                if len(replacement) == 1:
+                    rep_instr = parse_instr(replacement[0])
+                    if rep_instr is not None and rep_instr.op == "LD" and rep_instr.args == ("I", "X"):
+                        zero_regs.discard("I")
+                        if frame_base_valid and not rep_instr.comment:
+                            stats.removed_redundant_frame_base += 1
+                            changed = True
+                            i = next_idx
+                            matched = True
+                            break
+                        frame_base_valid = True
+                    elif rep_instr is not None and rep_instr.op == "ADDI" and rep_instr.args and rep_instr.args[0] == "A":
+                        zero_regs.discard("A")
+                        zero_regs.discard("K")
+                out.extend(replacement)
+                i = next_idx
+                changed = changed or rule_changed
+                matched = True
+                break
+
+        if matched:
+            continue
+
+        instr = parse_instr(line)
+        if instr is not None:
+            # Stap 4: blok-lokale zero-tracking op `LDI r, 0`
+            if instr.op == "LDI" and len(instr.args) == 2 and instr.args[1] == "0":
+                reg = instr.args[0]
+                if reg in zero_regs and not instr.comment:
+                    stats.removed_redundant_zero += 1
+                    changed = True
+                    i += 1
+                    continue
+                zero_regs.add(reg)
+                if reg == "I":
+                    frame_base_valid = False
+                out.append(line)
+                i += 1
+                continue
+
+            # Eerst registers die door deze instructie worden geschreven uit zero_regs halen
+            written = _written_regs(instr)
+            if written:
+                zero_regs.difference_update(written)
+
+            # Stap 3: blok-lokale deduplicatie van `LD I, X`
+            if instr.op == "LD" and instr.args == ("I", "X"):
+                if frame_base_valid and not instr.comment:
+                    stats.removed_redundant_frame_base += 1
+                    changed = True
+                    i += 1
+                    continue
+                frame_base_valid = True
+            elif instr.op == "ADD" and instr.args == ("I", "X"):
+                frame_base_valid = True
+            elif "I" in written or "X" in written:
+                frame_base_valid = False
+
+        out.append(line)
+        i += 1
+
+    return out, changed
+
+
+def optimize_lines(lines: list[str], max_passes: int = 3) -> tuple[list[str], PeepholeStats]:
+    """
+    Minimale, barrière-bewuste peephole-optimizer op symbolische ASM-regels.
+    Draait vóór label-resolutie.
+    """
+    stats = PeepholeStats()
+    current = list(lines)
+
+    for pass_idx in range(max_passes):
+        stats.passes = pass_idx + 1
+        current, changed = _run_single_pass(current, stats)
+        if not changed:
+            break
+
+    return current, stats
+```
+
 ## `codeGenV2/print_layout.py`
 ```py
 import sys
@@ -2010,6 +2041,86 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+```
+
+## `codeGenV2/std_fixpoint.py`
+```py
+# std_fixedpoint.py
+from __future__ import annotations
+
+
+class StdFixedPointEmitter:
+    """
+    Zelfstandige fixed-point emitter voor ZSprog / STERN-Z32.
+    Gebruikt een centrale schaalfactor (bijv. 100 of 1000) en half = scale // 2
+    voor round-to-nearest afronding op basis van MUL, DIV, ADDI en MULI.
+    """
+
+    DEFAULT_SCALE = 1000
+
+    def __init__(self, scale: int = DEFAULT_SCALE) -> None:
+        if not isinstance(scale, int) or isinstance(scale, bool) or scale < 1:
+            raise ValueError(f"Ongeldige fixed-point SCALE '{scale}' (moet een positief geheel getal zijn)")
+        self.scale = scale
+        self.half = scale // 2
+
+    def emit_to_fp(
+        self,
+        val_reg: str,
+        lines: list[str],
+    ) -> None:
+        """
+        Zet een geheeltallige waarde in `val_reg` om naar fixed-point:
+        `val_reg = val_reg * scale`.
+        """
+        if self.scale != 1:
+            lines.append(f"MULI {val_reg} {self.scale}")
+
+    def emit_from_fp(
+        self,
+        val_reg: str,
+        lines: list[str],
+    ) -> None:
+        """
+        Zet een fixed-point waarde in `val_reg` terug naar een integer met afronding:
+        `val_reg = (val_reg + half) / scale`.
+        """
+        if self.half != 0:
+            lines.append(f"ADDI {val_reg} {self.half}")
+        if self.scale != 1:
+            lines.append(f"DIVI {val_reg} {self.scale}")
+
+    def emit_mul_fp(
+        self,
+        lhs_reg: str,
+        rhs_reg: str,
+        lines: list[str],
+    ) -> None:
+        """
+        Vermenigvuldigt twee fixed-point waarden (`lhs_reg` * `rhs_reg`) en schaalt terug:
+        `lhs_reg = (lhs_reg * rhs_reg + half) / scale`.
+        """
+        lines.append(f"MUL {lhs_reg} {rhs_reg}")
+        if self.half != 0:
+            lines.append(f"ADDI {lhs_reg} {self.half}")
+        if self.scale != 1:
+            lines.append(f"DIVI {lhs_reg} {self.scale}")
+
+    def emit_div_fp(
+        self,
+        lhs_reg: str,
+        rhs_reg: str,
+        lines: list[str],
+    ) -> None:
+        """
+        Deelt twee fixed-point waarden (`lhs_reg` / `rhs_reg`) op fixed-point schaal:
+        `lhs_reg = (lhs_reg * scale + half) / rhs_reg`.
+        """
+        if self.scale != 1:
+            lines.append(f"MULI {lhs_reg} {self.scale}")
+        if self.half != 0:
+            lines.append(f"ADDI {lhs_reg} {self.half}")
+        lines.append(f"DIV {lhs_reg} {rhs_reg}")
 ```
 
 ## `codeGenV2/std_mem.py`
@@ -2281,6 +2392,7 @@ from parser import parse_file
 from validate import validate_program
 import layout
 from print_layout import print_layout
+from peephole import optimize_lines
 
 try:
     from emit import emit_program
@@ -2354,6 +2466,7 @@ def resolve_labels(lines: list[str]) -> tuple[list[str], dict[str, int], list[st
 def compile_file(
     source_path: Path,
     out_asm: Path | None = None,
+    use_peephole: bool = False,
     out_bin: Path | None = None,
     show_layout: bool = False,
     resolve_addr: bool = False,
@@ -2384,10 +2497,30 @@ def compile_file(
         for err in em.errors:
             print("  -", err)
         return 1
+    
+    asm_lines = em.lines
+    if use_peephole:
+        asm_lines, peep_stats = optimize_lines(asm_lines)
+        noop = getattr(peep_stats, "removed_noop_moves", 0)
+        folded = getattr(peep_stats, "folded_frame_base_to_ld", 0)
+        dedup_fb = getattr(peep_stats, "removed_redundant_frame_base", 0)
+        stx_ldx = getattr(peep_stats, "forwarded_store_to_load", 0)
+        zero = getattr(peep_stats, "removed_redundant_zero", 0)
+        addi_k = getattr(peep_stats, "folded_add_k_to_addi", 0)
+        print(
+            f"\n[PEEPHOLE] {peep_stats.total_removed} acties "
+            f"(passes={peep_stats.passes}, "
+            f"noop={noop}, "
+            f"fold_fb={folded}, "
+            f"dedup_fb={dedup_fb}, "
+            f"stx->ldx={stx_ldx}, "
+            f"zero={zero}, "
+            f"addi_k={addi_k})"
+        )
 
-    final_lines = em.lines
+    final_lines = asm_lines
     if resolve_addr:
-        final_lines, label_map, lbl_errors = resolve_labels(em.lines)
+        final_lines, label_map, lbl_errors = resolve_labels(asm_lines)
         if lbl_errors:
             print(f"[LABEL FOUT] {source_path}")
             for err in lbl_errors:
@@ -2456,6 +2589,12 @@ def main() -> int:
     ap.add_argument("--layout", action="store_true", help="Print pretty layout-tabel")
     ap.add_argument("--resolve-labels", action="store_true", help="Vervang spronglabels door numerieke PC-adressen")
     ap.add_argument("--assemble", action="store_true", help="Assembleer output met assemblerV3.assemble()")
+    ap.add_argument(
+        "--peephole",
+        action="store_true",
+        help="Voer lokale peephole-optimalisatie uit vóór label-resolutie",
+    )
+
     args = ap.parse_args()
     return compile_file(
         source_path=args.source,
@@ -2464,6 +2603,7 @@ def main() -> int:
         show_layout=args.layout,
         resolve_addr=args.resolve_labels,
         assemble_machine=args.assemble,
+        use_peephole=args.peephole,
     )
 
 
@@ -3558,6 +3698,7 @@ from transformer import (
     FieldRead,
     FieldIndexRead,
     IndexRead,
+    KeyRead,
     NewExpr,
     HeapInit,
     Free,
@@ -3835,6 +3976,9 @@ def validate_program(program: Program) -> ValidationResult:
                     _check_expr(name, stmt.address, structs, contract, param_name, res)
                     _check_expr(name, stmt.value, structs, contract, param_name, res)
                 elif isinstance(stmt, PrtcStmt):
+                    res.errors.append(
+                        f"CONTEXT '{name}': PRTC mag alleen in CPU0 gebruikt worden"
+                    )
                     _check_expr(name, stmt.char_expr, structs, contract, param_name, res)
                 elif isinstance(stmt, Free):
                     if isinstance(stmt.ptr, str) and param_name and stmt.ptr == param_name and contract.tag == "VAL":
@@ -3852,6 +3996,9 @@ def validate_program(program: Program) -> ValidationResult:
                             )
                     _check_expr(name, stmt.ptr, structs, contract, param_name, res)
                 elif isinstance(stmt, PlotStmt):
+                    res.errors.append(
+                        f"CONTEXT '{name}': PLOT mag alleen in CPU0 gebruikt worden"
+                    )
                     _check_expr(name, stmt.x_expr, structs, contract, param_name, res)
                     _check_expr(name, stmt.y_expr, structs, contract, param_name, res)
                     _check_expr(name, stmt.color_expr, structs, contract, param_name, res)
@@ -3943,6 +4090,8 @@ def _check_cpu0_expr(
     var_struct_types: dict[str, str],
     res: ValidationResult,
 ) -> None:
+    if isinstance(expr, KeyRead):
+        return
     if isinstance(expr, FieldRead):
         _check_cpu0_field(expr.base, expr.field, structs, var_struct_types, res, indexed=False)
     elif isinstance(expr, FieldIndexRead):
@@ -4002,7 +4151,11 @@ def _check_expr(
     param_name: str | None,
     res: ValidationResult,
 ) -> None:
-    if isinstance(expr, FieldRead):
+    if isinstance(expr, KeyRead):
+        res.errors.append(
+            f"CONTEXT '{ctx_name}': KEY mag alleen in CPU0 gebruikt worden"
+        )
+    elif isinstance(expr, FieldRead):
         _check_field(ctx_name, expr.base, expr.field, structs, contract, param_name, res, indexed=False)
     elif isinstance(expr, FieldIndexRead):
         _check_field(ctx_name, expr.base, expr.field, structs, contract, param_name, res, indexed=True)
@@ -4023,368 +4176,13 @@ def _check_expr(
         _check_expr(ctx_name, expr.size, structs, contract, param_name, res)
 ```
 
-## `zsprograms/test1.zsp`
-```zsp
-MAP {
-    POOL 160
-    MEMORY {
-        PROGRAM 1024
-        SHARED  1024
-        PRIVATE 512
-    }
-}
-
-CPU0 {
-    DECLARE {
-        STRUCT WerkPakket {
-            heap_data(0) : PTR
-            ruw_data(0) : BLOCK
-            som(0) : VAL
-        }
-        ruw_blok[4]
-        heap_buf[128]
-        pakket(0)
-    }
-
-    HEAP(heap_buf, 128)
-    pakket = NEW WerkPakket
-    pakket.heap_data = ALLOC(4)
-    pakket.ruw_data = ruw_blok
-
-    pakket.heap_data[0] = 100
-    pakket.heap_data[1] = 200
-    pakket.ruw_data[0] = 15
-    pakket.ruw_data[1] = 25
-    pakket.som = pakket.heap_data[0] + pakket.heap_data[1] + pakket.ruw_data[0] + pakket.ruw_data[1]
-
-    verwerk(PTR:pakket)
-    SYNC
-
-    FREE(pakket)
-}
-
-CONTEXT verwerk(ctx) {
-    DECLARE {
-        extra(50)
-    }
-
-    ATOMIC ctx {
-        ctx.heap_data[2] = extra
-        ctx.som = ctx.som + ctx.heap_data[2]
-    }
-}
-```
-
-## `zsprograms/test1a.zsp`
-```zsp
-MAP {
-    POOL 160
-    MEMORY {
-        PROGRAM 1024
-        SHARED  1024
-        PRIVATE 512
-    }
-}
-
-CPU0 {
-    DECLARE {
-        heap_buf[128]
-        p1(0)
-        p2(0)
-        p3(0)
-        som(0)
-    }
-
-    HEAP(heap_buf, 128)
-    p1 = ALLOC(4)
-    p2 = ALLOC(2)
-
-    p1[0] = 100
-    p1[1] = 200
-    p2[0] = 15
-
-    POKE(1201, p1[0])
-    POKE(1202, p1[1])
-    POKE(1203, p2[0])
-
-    som = p1[0] + p1[1] + p2[0]
-    POKE(1200, som)
-    
-    FREE(p1)
-
-    p3 = ALLOC(4)
-    p3[0] = 77
-
-    FREE(p2)
-    FREE(p3)
-}
-```
-
-## `zsprograms/test1b.zsp`
-```zsp
-MAP {
-    POOL 160
-    MEMORY {
-        PROGRAM 1024
-        SHARED  1024
-        PRIVATE 512
-    }
-}
-
-
-
-CPU0 {
-    DECLARE {
-        heap_buf[128]
-        p1(0)
-        som(0)
-    }
-
-    HEAP(heap_buf, 128)
-    p1 = ALLOC(4)
-    p1[0] = 100
-    p1[1] = 200
-    som = p1[0] + p1[1]
-    POKE(1200, som)
-
-    POKE(1210, 0)
-    verwerk_blok(PTR: p1)
-
-    SYNC {
-        POKE(1213, 999)
-    }
-
-    POKE(1212, p1[1])
-    FREE(p1)
-}
-
-CONTEXT verwerk_blok(ptr) {
-    DECLARE {
-        waarde(0)
-    }
-
-    waarde = ptr[0] + ptr[1]
-    POKE(1211, waarde)
-
-    ptr[1] = 555
-    POKE(1210, 1)
-}
-```
-
-## `zsprograms/test1c.zsp`
-```zsp
-MAP {
-    POOL 160
-    MEMORY {
-        PROGRAM 1024
-        SHARED  1024
-        PRIVATE 512
-    }
-}
-
-
-CPU0 {
-    DECLARE {
-        heap_buf[128]
-        acct(0)
-    }
-
-    HEAP(heap_buf, 128)
-    acct = ALLOC(4)
-    acct[0] = 1000
-    POKE(1220, acct[0])
-
-    stort(PTR: acct)
-    neem_op(PTR: acct)
-
-    SYNC {
-        POKE(1223, 1)
-    }
-
-    POKE(1224, acct[0])
-    FREE(acct)
-}
-CONTEXT stort(acct) {
-    DECLARE {
-        teller(0)
-    }
-
-    REPEAT TIMES 20 {
-        ATOMIC acct {
-            acct[0] = acct[0] + 10
-        }
-        teller = teller + 1
-    }
-    POKE(1221, teller)
-}
-
-CONTEXT neem_op(acct) {
-    DECLARE {
-        teller(0)
-    }
-
-    REPEAT TIMES 20 {
-        ATOMIC acct {
-            acct[0] = acct[0] - 5
-        }
-        teller = teller + 1
-    }
-    POKE(1222, teller)
-}
-```
-
-## `zsprograms/test1d.zsp`
-```zsp
-MAP {
-    POOL 160
-    MEMORY {
-        PROGRAM 1024
-        SHARED  1024
-        PRIVATE 512
-    }
-}
-
-CPU0 {
-    DECLARE {
-        heap_buf[128]
-        acct(0)
-        sub_acct(0)
-    }
-
-    HEAP(heap_buf, 128)
-    acct = ALLOC(4)
-    acct[0] = 1000
-    POKE(1220, acct[0])
-
-    # Context alloc't een eigen heap-blok en parkeert de pointer op 1230
-    maak_subrekening(PTR: acct)
-
-    SYNC {
-        POKE(1223, 1)
-    }
-
-    # Lees pointer terug die door de context op de heap is gezet
-    # (als je compiler geen expr-POKE ondersteunt, check 1230 in de dump)
-    POKE(1231, 1)
-
-    stort(PTR: acct)
-    neem_op(PTR: acct)
-
-    SYNC {
-        POKE(1225, 1)
-    }
-
-    POKE(1224, acct[0])
-
-    FREE(acct)
-    POKE(1232, 1)
-}
-
-CONTEXT maak_subrekening(acct) {
-    DECLARE {
-        bonus(0)
-    }
-
-    bonus = ALLOC(4)
-    bonus[0] = 777
-    POKE(1230, bonus)
-    POKE(1226, bonus[0])
-}
-
-CONTEXT stort(acct) {
-    DECLARE {
-        teller(0)
-    }
-
-    REPEAT TIMES 20 {
-        ATOMIC acct {
-            acct[0] = acct[0] + 10
-        }
-        teller = teller + 1
-    }
-    POKE(1221, teller)
-}
-
-CONTEXT neem_op(acct) {
-    DECLARE {
-        teller(0)
-    }
-
-    REPEAT TIMES 20 {
-        ATOMIC acct {
-            acct[0] = acct[0] - 5
-        }
-        teller = teller + 1
-    }
-    POKE(1222, teller)
-}
-```
-
-## `zsprograms/test2.zsp`
-```zsp
-MAP {
-    POOL 160
-    SCALE 256
-    CONST STAPPEN = 2 + 2
-    CONST DREMPEL = 100
-    MEMORY {
-        PROGRAM 1024
-        SHARED  1024
-        PRIVATE 512
-    }
-}
-
-CPU0 {
-    DECLARE {
-        teller(0)
-        status(0)
-        som(0)
-        vlag(1)
-        buf[4]
-    }
-
-    teller = 0
-    REPEAT TIMES STAPPEN {
-        teller = teller + 1
-        som = som + teller * 10
-    }
-
-    IF (teller == 4) {
-        status = 1
-    } ELSE {
-        status = 2
-    }
-
-    REPEAT UNTIL (teller < 1) {
-        buf[teller - 1] = som
-        teller = teller - 1
-    }
-
-    MATCH status {
-        1 {
-            PRTC(79)
-            PLOT(10, 20, 3)
-        }
-        > 1 {
-            PRTC(69)
-        }
-        DEFAULT {
-            PRTC(63)
-        }
-    }
-
-    # vlag = vlag + 1
-
-}
-```
-
-## `zsprograms/test3.zsp`
+## `zsprograms/FP_test.zsp`
 ```zsp
 MAP {
     POOL 128
-    CONST BLOK_LEN = 8
+    SCALE 1000
     MEMORY {
-        PROGRAM 1024
+        PROGRAM 2048
         SHARED  1024
         PRIVATE 512
     }
@@ -4392,61 +4190,53 @@ MAP {
 
 CPU0 {
     DECLARE {
-        reeks[8]
-        drempel(50)
-        uitkomst(0)
+        a(0)
+        b(0)
+        neg_a(0)
+        prod(0)
+        quot(0)
+        nested(0)
+        roundtrip(0)
+        prod_np(0)
+        prod_nn(0)
+        quot_np(0)
+        round_neg(0)
     }
 
-    reeks[0] = 10
-    reeks[1] = 20
-    reeks[2] = 30
+    a = toFP(3)
+    b = toFP(2)
+    neg_a = toFP(-3)
 
-    tel_blok(BLOCK:reeks)
-    # SYNC
+    prod = mulFP(a, b)
+    quot = divFP(a, b)
+    nested = mulFP(divFP(toFP(6), toFP(2)), toFP(4))
+    roundtrip = fromFP(prod)
 
-    meet_waarde(VAL:drempel)
-    SYNC
+    prod_np = mulFP(neg_a, b)
+    prod_nn = mulFP(neg_a, toFP(-2))
+    quot_np = divFP(neg_a, b)
+    round_neg = fromFP(prod_np)
 
-    IF (uitkomst < drempel) {
-        POKE(1024, uitkomst)
-    }
-}
+    POKE(2048, prod)
+    POKE(2049, quot)
+    POKE(2050, nested)
+    POKE(2051, roundtrip)
+    POKE(2052, prod_np)
+    POKE(2053, prod_nn)
+    POKE(2054, quot_np)
+    POKE(2055, round_neg)
 
-CONTEXT tel_blok(buf) {
-    DECLARE {
-        i(0)
-        totaal(0)
-    }
-
-    ATOMIC buf {
-        REPEAT TIMES 3 {
-            totaal = totaal + buf[i]
-            i = i + 1
-        }
-        POKE(1040, totaal)
-        POKE(1041, i)
-    }
-}
-
-CONTEXT meet_waarde(v) {
-    DECLARE {
-        bias(5)
-    }
-
-    IF (v < 100) {
-        v = v + bias
-    }
-    POKE(1042, v)
+    PRTC(70)
+    PRTC(80)
 }
 ```
 
-## `zsprograms/test3a.zsp`
+## `zsprograms/key_test.zsp`
 ```zsp
 MAP {
     POOL 128
-    CONST BLOK_LEN = 8
     MEMORY {
-        PROGRAM 1024
+        PROGRAM 2048
         SHARED  1024
         PRIVATE 512
     }
@@ -4454,43 +4244,47 @@ MAP {
 
 CPU0 {
     DECLARE {
-        reeks[8]
-        drempel(50)
-        uitkomst(0)
+        toets(0)
+        klaar(0)
     }
 
-    reeks[0] = 10
-    reeks[1] = 20
-    reeks[2] = 30
-
-
-    meet_waarde(VAL:drempel)
-    SYNC
-
-    IF (uitkomst > drempel) {
-        POKE(1024, uitkomst)
-    }
-}
-
-
-CONTEXT meet_waarde(v) {
-    DECLARE {
-        bias(5)
-    }
-
-    IF (v < 100) {
-        v = v + bias
+    REPEAT UNTIL (klaar == 1) {
+        toets = KEY
+        MATCH toets {
+            0 {
+                PLOT(10, 10, 12)
+            }
+            27 {
+                PRTC(88)
+                klaar = 1
+            }
+            > 31 {
+                PRTC(toets)
+                klaar = 1
+            }
+            DEFAULT {
+                PRTC(63)
+            }
+        }
     }
 }
 ```
 
-## `zsprograms/test3b.zsp`
+## `zsprograms/mandelbrotSLOT.zsp`
 ```zsp
 MAP {
-    POOL 128
-    CONST BLOK_LEN = 8
+    POOL 160
+    SCALE 1000
+
+    CONST NUM_SLOTS = 12
+    CONST IMG_W = 200
+    CONST IMG_H = 200
+    CONST TOTAL_PIXELS = IMG_W * IMG_H
+    CONST STEP_SIZE = 15
+    CONST MAX_ITER = 32
+
     MEMORY {
-        PROGRAM 1024
+        PROGRAM 2048
         SHARED  1024
         PRIVATE 512
     }
@@ -4498,34 +4292,168 @@ MAP {
 
 CPU0 {
     DECLARE {
-        reeks[8]
-        drempel(50)
-        uitkomst(0)
+        STRUCT MandelMailbox {
+            pixel_id(0) : VAL
+            px(0) : VAL
+            py(0) : VAL
+            color(0) : VAL
+            status(0) : VAL
+        }
+
+        mb_ptrs[12]
+        heap_buf[256]
+
+        cur_mb(0)
+        cur_pixel(0)
+        active_count(0)
+        done_flag(0)
+
+        idx(0)
+
+        st_val(0)
+        px_val(0)
+        py_val(0)
+        col_val(0)
+        draw_x(0)
+        draw_y(0)
+        draw_col(0)
     }
 
-    reeks[0] = 10
-    reeks[1] = 20
-    reeks[2] = 30
+    HEAP(heap_buf, 256)
 
-    tel_blok(BLOCK:reeks)
+    cur_pixel = 0
+    active_count = 0
+    done_flag = 0
+
+    idx = 0
+    REPEAT UNTIL (idx == NUM_SLOTS) {
+        cur_mb = NEW MandelMailbox
+        cur_mb.pixel_id = 0
+        cur_mb.px = 0
+        cur_mb.py = 0
+        cur_mb.color = 0
+        cur_mb.status = 0
+
+        mb_ptrs[idx] = cur_mb
+        idx = idx + 1
+    }
+
+    REPEAT UNTIL (done_flag == 1) {
+        idx = 0
+        REPEAT UNTIL (idx == NUM_SLOTS) {
+            cur_mb = mb_ptrs[idx]
+            st_val = cur_mb.status
+
+            # 1. Verwerk voltooide slot (status == 2 -> DONE)
+            IF (st_val == 2) {
+                col_val = cur_mb.color
+                px_val = cur_mb.px
+                py_val = cur_mb.py
+
+                IF (col_val == MAX_ITER) {
+                    draw_col = 0
+                } ELSE {
+                    draw_col = (col_val % 15) + 1
+                    draw_x = px_val + 220
+                    draw_y = py_val + 140
+                    PLOT(draw_x, draw_y, draw_col)
+                }
+
+                cur_mb.status = 0
+                active_count = active_count - 1
+            }
+
+            # 2. Vul lege slot (status == 0 -> EMPTY)
+            st_val = cur_mb.status
+            IF (st_val == 0) {
+                IF (TOTAL_PIXELS > cur_pixel) {
+                    cur_mb.pixel_id = cur_pixel
+                    cur_mb.color = 0
+                    cur_mb.status = 1
+
+                    cur_pixel = cur_pixel + 1
+                    active_count = active_count + 1
+
+                    mandel_worker(PTR:cur_mb)
+                }
+            }
+
+            idx = idx + 1
+        }
+
+        IF (cur_pixel == TOTAL_PIXELS) {
+            IF (active_count == 0) {
+                done_flag = 1
+            }
+        }
+    }
+
     SYNC
 
-    IF (uitkomst > drempel) {
-        POKE(1024, uitkomst)
+    idx = 0
+    REPEAT UNTIL (idx == NUM_SLOTS) {
+        cur_mb = mb_ptrs[idx]
+        FREE(cur_mb)
+        idx = idx + 1
     }
 }
 
-CONTEXT tel_blok(buf) {
+CONTEXT mandel_worker(ctx_mb) {
     DECLARE {
-        i(0)
-        totaal(0)
+        pid(0)
+        px(0)
+        py(0)
+        cx(0)
+        cy(0)
+        zx(0)
+        zy(0)
+        zx2(0)
+        zy2(0)
+        norm2(0)
+        next_x(0)
+        next_y(0)
+        iters(0)
+        klaar(0)
     }
 
-    ATOMIC buf {
-        REPEAT TIMES 3 {
-            totaal = totaal + buf[i]
-            i = i + 1
+    pid = ctx_mb.pixel_id
+    px = pid % IMG_W
+    py = pid / IMG_W
+
+    cx = (px * STEP_SIZE) - 2000
+    cy = (py * STEP_SIZE) - 1500
+
+    zx = 0
+    zy = 0
+    iters = 0
+    klaar = 0
+
+    REPEAT UNTIL (klaar == 1) {
+        zx2 = mulFP(zx, zx)
+        zy2 = mulFP(zy, zy)
+        norm2 = zx2 + zy2
+
+        IF (norm2 > 4000) {
+            klaar = 1
+        } ELSE {
+            next_x = (zx2 - zy2) + cx
+            next_y = mulFP(2 * zx, zy) + cy
+
+            zx = next_x
+            zy = next_y
+            iters = iters + 1
+
+            IF (iters == MAX_ITER) {
+                klaar = 1
+            }
         }
+    }
+
+    ATOMIC ctx_mb {
+        ctx_mb.px = px
+        ctx_mb.py = py
+        ctx_mb.color = iters
+        ctx_mb.status = 2
     }
 }
 ```
@@ -4688,7 +4616,594 @@ CPU0 {
 }
 ```
 
-## `zsprograms/test_suiteV1.zsp`
+## `zsprograms/test_errors/neg_key_in_context.zsp`
+```zsp
+MAP {
+    POOL 128
+    MEMORY {
+        PROGRAM 1024
+        SHARED  512
+        PRIVATE 256
+    }
+}
+
+CPU0 {
+    DECLARE {
+        vlag(0)
+    }
+
+    lees_toets(VAL:vlag)
+    SYNC
+}
+
+CONTEXT lees_toets(v) {
+    DECLARE {
+        k(0)
+    }
+
+    k = KEY
+    v = k
+}
+```
+
+## `zsprograms/test_errors/neg_plot_in_context.zsp`
+```zsp
+MAP {
+    POOL 128
+    MEMORY {
+        PROGRAM 1024
+        SHARED  512
+        PRIVATE 256
+    }
+}
+
+CPU0 {
+    DECLARE {
+        vlag(0)
+    }
+
+    plot_ctx(VAL:vlag)
+    SYNC
+}
+
+CONTEXT plot_ctx(v) {
+    PLOT(10, 10, v)
+}
+```
+
+## `zsprograms/test_errors/neg_prtc_in_context.zsp`
+```zsp
+MAP {
+    POOL 128
+    MEMORY {
+        PROGRAM 1024
+        SHARED  512
+        PRIVATE 256
+    }
+}
+
+CPU0 {
+    DECLARE {
+        vlag(0)
+    }
+
+    print_ctx(VAL:vlag)
+    SYNC
+}
+
+CONTEXT print_ctx(v) {
+    PRTC(v)
+}
+```
+
+## `zsprograms/test_version1/test1.zsp`
+```zsp
+MAP {
+    POOL 160
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        STRUCT WerkPakket {
+            heap_data(0) : PTR
+            ruw_data(0) : BLOCK
+            som(0) : VAL
+        }
+        ruw_blok[4]
+        heap_buf[128]
+        pakket(0)
+    }
+
+    HEAP(heap_buf, 128)
+    pakket = NEW WerkPakket
+    pakket.heap_data = ALLOC(4)
+    pakket.ruw_data = ruw_blok
+
+    pakket.heap_data[0] = 100
+    pakket.heap_data[1] = 200
+    pakket.ruw_data[0] = 15
+    pakket.ruw_data[1] = 25
+    pakket.som = pakket.heap_data[0] + pakket.heap_data[1] + pakket.ruw_data[0] + pakket.ruw_data[1]
+
+    verwerk(PTR:pakket)
+    SYNC
+
+    FREE(pakket)
+}
+
+CONTEXT verwerk(ctx) {
+    DECLARE {
+        extra(50)
+    }
+
+    ATOMIC ctx {
+        ctx.heap_data[2] = extra
+        ctx.som = ctx.som + ctx.heap_data[2]
+    }
+}
+```
+
+## `zsprograms/test_version1/test1a.zsp`
+```zsp
+MAP {
+    POOL 160
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        heap_buf[128]
+        p1(0)
+        p2(0)
+        p3(0)
+        som(0)
+    }
+
+    HEAP(heap_buf, 128)
+    p1 = ALLOC(4)
+    p2 = ALLOC(2)
+
+    p1[0] = 100
+    p1[1] = 200
+    p2[0] = 15
+
+    POKE(1201, p1[0])
+    POKE(1202, p1[1])
+    POKE(1203, p2[0])
+
+    som = p1[0] + p1[1] + p2[0]
+    POKE(1200, som)
+    
+    FREE(p1)
+
+    p3 = ALLOC(4)
+    p3[0] = 77
+
+    FREE(p2)
+    FREE(p3)
+}
+```
+
+## `zsprograms/test_version1/test1b.zsp`
+```zsp
+MAP {
+    POOL 160
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+
+
+CPU0 {
+    DECLARE {
+        heap_buf[128]
+        p1(0)
+        som(0)
+    }
+
+    HEAP(heap_buf, 128)
+    p1 = ALLOC(4)
+    p1[0] = 100
+    p1[1] = 200
+    som = p1[0] + p1[1]
+    POKE(1200, som)
+
+    POKE(1210, 0)
+    verwerk_blok(PTR: p1)
+
+    SYNC {
+        POKE(1213, 999)
+    }
+
+    POKE(1212, p1[1])
+    FREE(p1)
+}
+
+CONTEXT verwerk_blok(ptr) {
+    DECLARE {
+        waarde(0)
+    }
+
+    waarde = ptr[0] + ptr[1]
+    POKE(1211, waarde)
+
+    ptr[1] = 555
+    POKE(1210, 1)
+}
+```
+
+## `zsprograms/test_version1/test1c.zsp`
+```zsp
+MAP {
+    POOL 160
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+
+CPU0 {
+    DECLARE {
+        heap_buf[128]
+        acct(0)
+    }
+
+    HEAP(heap_buf, 128)
+    acct = ALLOC(4)
+    acct[0] = 1000
+    POKE(1220, acct[0])
+
+    stort(PTR: acct)
+    neem_op(PTR: acct)
+
+    SYNC {
+        POKE(1223, 1)
+    }
+
+    POKE(1224, acct[0])
+    FREE(acct)
+}
+CONTEXT stort(acct) {
+    DECLARE {
+        teller(0)
+    }
+
+    REPEAT TIMES 20 {
+        ATOMIC acct {
+            acct[0] = acct[0] + 10
+        }
+        teller = teller + 1
+    }
+    POKE(1221, teller)
+}
+
+CONTEXT neem_op(acct) {
+    DECLARE {
+        teller(0)
+    }
+
+    REPEAT TIMES 20 {
+        ATOMIC acct {
+            acct[0] = acct[0] - 5
+        }
+        teller = teller + 1
+    }
+    POKE(1222, teller)
+}
+```
+
+## `zsprograms/test_version1/test1d.zsp`
+```zsp
+MAP {
+    POOL 160
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        heap_buf[128]
+        acct(0)
+        sub_acct(0)
+    }
+
+    HEAP(heap_buf, 128)
+    acct = ALLOC(4)
+    acct[0] = 1000
+    POKE(1220, acct[0])
+
+    # Context alloc't een eigen heap-blok en parkeert de pointer op 1230
+    maak_subrekening(PTR: acct)
+
+    SYNC {
+        POKE(1223, 1)
+    }
+
+    # Lees pointer terug die door de context op de heap is gezet
+    # (als je compiler geen expr-POKE ondersteunt, check 1230 in de dump)
+    POKE(1231, 1)
+
+    stort(PTR: acct)
+    neem_op(PTR: acct)
+
+    SYNC {
+        POKE(1225, 1)
+    }
+
+    POKE(1224, acct[0])
+
+    FREE(acct)
+    POKE(1232, 1)
+}
+
+CONTEXT maak_subrekening(acct) {
+    DECLARE {
+        bonus(0)
+    }
+
+    bonus = ALLOC(4)
+    bonus[0] = 777
+    POKE(1230, bonus)
+    POKE(1226, bonus[0])
+}
+
+CONTEXT stort(acct) {
+    DECLARE {
+        teller(0)
+    }
+
+    REPEAT TIMES 20 {
+        ATOMIC acct {
+            acct[0] = acct[0] + 10
+        }
+        teller = teller + 1
+    }
+    POKE(1221, teller)
+}
+
+CONTEXT neem_op(acct) {
+    DECLARE {
+        teller(0)
+    }
+
+    REPEAT TIMES 20 {
+        ATOMIC acct {
+            acct[0] = acct[0] - 5
+        }
+        teller = teller + 1
+    }
+    POKE(1222, teller)
+}
+```
+
+## `zsprograms/test_version1/test2.zsp`
+```zsp
+MAP {
+    POOL 160
+    SCALE 256
+    CONST STAPPEN = 2 + 2
+    CONST DREMPEL = 100
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        teller(0)
+        status(0)
+        som(0)
+        vlag(1)
+        buf[4]
+    }
+
+    teller = 0
+    REPEAT TIMES STAPPEN {
+        teller = teller + 1
+        som = som + teller * 10
+    }
+
+    IF (teller == 4) {
+        status = 1
+    } ELSE {
+        status = 2
+    }
+
+    REPEAT UNTIL (teller < 1) {
+        buf[teller - 1] = som
+        teller = teller - 1
+    }
+
+    MATCH status {
+        1 {
+            PRTC(79)
+            PLOT(10, 20, 3)
+        }
+        > 1 {
+            PRTC(69)
+        }
+        DEFAULT {
+            PRTC(63)
+        }
+    }
+
+    # vlag = vlag + 1
+
+}
+```
+
+## `zsprograms/test_version1/test3.zsp`
+```zsp
+MAP {
+    POOL 128
+    CONST BLOK_LEN = 8
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        reeks[8]
+        drempel(50)
+        uitkomst(0)
+    }
+
+    reeks[0] = 10
+    reeks[1] = 20
+    reeks[2] = 30
+
+    tel_blok(BLOCK:reeks)
+    # SYNC
+
+    meet_waarde(VAL:drempel)
+    SYNC
+
+    IF (uitkomst < drempel) {
+        POKE(1024, uitkomst)
+    }
+}
+
+CONTEXT tel_blok(buf) {
+    DECLARE {
+        i(0)
+        totaal(0)
+    }
+
+    ATOMIC buf {
+        REPEAT TIMES 3 {
+            totaal = totaal + buf[i]
+            i = i + 1
+        }
+        POKE(1040, totaal)
+        POKE(1041, i)
+    }
+}
+
+CONTEXT meet_waarde(v) {
+    DECLARE {
+        bias(5)
+    }
+
+    IF (v < 100) {
+        v = v + bias
+    }
+    POKE(1042, v)
+}
+```
+
+## `zsprograms/test_version1/test3a.zsp`
+```zsp
+MAP {
+    POOL 128
+    CONST BLOK_LEN = 8
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        reeks[8]
+        drempel(50)
+        uitkomst(0)
+    }
+
+    reeks[0] = 10
+    reeks[1] = 20
+    reeks[2] = 30
+
+
+    meet_waarde(VAL:drempel)
+    SYNC
+
+    IF (uitkomst > drempel) {
+        POKE(1024, uitkomst)
+    }
+}
+
+
+CONTEXT meet_waarde(v) {
+    DECLARE {
+        bias(5)
+    }
+
+    IF (v < 100) {
+        v = v + bias
+    }
+}
+```
+
+## `zsprograms/test_version1/test3b.zsp`
+```zsp
+MAP {
+    POOL 128
+    CONST BLOK_LEN = 8
+    MEMORY {
+        PROGRAM 1024
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        reeks[8]
+        drempel(50)
+        uitkomst(0)
+    }
+
+    reeks[0] = 10
+    reeks[1] = 20
+    reeks[2] = 30
+
+    tel_blok(BLOCK:reeks)
+    SYNC
+
+    IF (uitkomst > drempel) {
+        POKE(1024, uitkomst)
+    }
+}
+
+CONTEXT tel_blok(buf) {
+    DECLARE {
+        i(0)
+        totaal(0)
+    }
+
+    ATOMIC buf {
+        REPEAT TIMES 3 {
+            totaal = totaal + buf[i]
+            i = i + 1
+        }
+    }
+}
+```
+
+## `zsprograms/test_version1/test_suiteV1.zsp`
 ```zsp
 MAP {
     POOL 160

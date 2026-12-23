@@ -34,11 +34,13 @@ from transformer import (
     PlotStmt,
     HeapInit,
     Alloc,
+    KeyRead,
     Free,
 )
 from validate import ValidationResult
 from layout import LayoutResult
 from std_mem import PrivateSlotEmitter, StdMemEmitter
+from std_fixpoint import StdFixedPointEmitter
 
 SLOT_BASE_REG = "X"
 SLOT_ID_OFFSET = 1
@@ -83,6 +85,9 @@ class EmitterV2:
             if b.declare
             for s in b.declare.structs
         }
+
+        self._fp_emitter: StdFixedPointEmitter | None = None
+
         self._ctx_param_tags: dict[str, str] = {}
         self._ctx_ptr_params: set[str] = set()
         self._loop_frame_stack: list[int] = []
@@ -220,6 +225,7 @@ class EmitterV2:
     def _emit_set_i_to_slot_base(self) -> None:
         self._emit("LDI I, 0")
         self._emit(f"ADD I, {SLOT_BASE_REG}")
+        # self._emit(f"LD I, {SLOT_BASE_REG}")
 
     def _emit_frame_load(self, offset: int, dst: str, comment: str = "") -> None:
         self._emit_set_i_to_slot_base()
@@ -300,6 +306,16 @@ class EmitterV2:
             for raw in self.lines
             if (s := raw.split(";", 1)[0].strip()) and not s.endswith(":")
         )
+
+    def _get_fp_emitter(self) -> StdFixedPointEmitter | None:
+        if self._fp_emitter is not None:
+            return self._fp_emitter
+        scale = self.layout.scale
+        if scale is None or not isinstance(scale, int) or isinstance(scale, bool) or scale < 1:
+            self.errors.append("Fixed-point operatie vereist SCALE > 0 in MAP")
+            return None
+        self._fp_emitter = StdFixedPointEmitter(scale=scale)
+        return self._fp_emitter
 
     def _slot_addr(self, name: str) -> int | None:
         slot = self.layout.cpu0_slots.get(name)
@@ -750,9 +766,12 @@ class EmitterV2:
             self._emit(f"LDI I, {HEAP_HEADER_SIZE + field_off}")
             self._emit(f"ADD I, {ptr_reg}")
             self._emit(f"LDX {ptr_reg}, 0")
+            # if ftype == "PTR":
+            #     self._emit(f"LDI I, {HEAP_HEADER_SIZE}")
+            #     self._emit("ADD I, {ptr_reg}".replace("{ptr_reg}", ptr_reg))
             if ftype == "PTR":
                 self._emit(f"LDI I, {HEAP_HEADER_SIZE}")
-                self._emit("ADD I, {ptr_reg}".replace("{ptr_reg}", ptr_reg))
+                self._emit(f"ADD I, {ptr_reg}")
             else:
                 self._emit(f"LD I, {ptr_reg}")
             self._emit(f"ADD I, {idx_reg}")
@@ -774,6 +793,13 @@ class EmitterV2:
             if addr is not None:
                 self._emit_expr_to_reg(expr.index, "I")
                 self._emit(f"LDX {dst}, {addr}  ; {expr.base}[i]")
+
+        elif isinstance(expr, KeyRead):
+            if self._active_ctx is not None:
+                self.errors.append("KEY mag alleen in CPU0 gebruikt worden")
+                return
+            self._emit("IOSYNC")
+            self._emit(f"IN {dst}, 6")
 
         elif isinstance(expr, UnaryOp):
             self._emit_expr_to_reg(expr.operand, dst)
@@ -802,32 +828,52 @@ class EmitterV2:
                 self.errors.append(f"Onbekende binaire operator: {stmt_or_expr.op}")
 
         elif isinstance(expr, ToFp):
-            scale = self.layout.scale or 1
+            fp = self._get_fp_emitter()
+            if fp is None:
+                return
             self._emit_expr_to_reg(expr.value, dst)
-            self._emit(f"MULI {dst}, {scale}")
+            fp.emit_to_fp(dst, self.lines)
+            self._sync_pc_from_lines()
 
         elif isinstance(expr, FromFp):
-            scale = self.layout.scale or 1
+            fp = self._get_fp_emitter()
+            if fp is None:
+                return
             self._emit_expr_to_reg(expr.value, dst)
-            self._emit(f"DIVI {dst}, {scale}")
+            fp.emit_from_fp(dst, self.lines)
+            self._sync_pc_from_lines()
 
         elif isinstance(expr, MulFp):
-            scale = self.layout.scale or 1
-            half = scale // 2
-            tmp = "K" if dst != "K" else "L"
-            self._emit_expr_to_reg(expr.left, dst)
-            self._emit_expr_to_reg(expr.right, tmp)
-            self._emit(f"MUL {dst}, {tmp}")
-            self._emit(f"ADDI {dst}, {half}")
-            self._emit(f"DIVI {dst}, {scale}")
+            fp = self._get_fp_emitter()
+            if fp is None:
+                return
+            scope_key = self._active_ctx or "__cpu0__"
+            rhs_slot = self._alloc_loop_slot(scope_key)
+            try:
+                self._emit_expr_to_reg(expr.right, "M")
+                self._emit_frame_store(rhs_slot, "M", "mulFP rhs")
+                self._emit_expr_to_reg(expr.left, dst)
+                self._emit_frame_load(rhs_slot, "K", "mulFP rhs")
+                fp.emit_mul_fp(dst, "K", self.lines)
+                self._sync_pc_from_lines()
+            finally:
+                self._release_loop_slot(scope_key, rhs_slot)
 
         elif isinstance(expr, DivFp):
-            scale = self.layout.scale or 1
-            tmp = "K" if dst != "K" else "L"
-            self._emit_expr_to_reg(expr.left, dst)
-            self._emit_expr_to_reg(expr.right, tmp)
-            self._emit(f"MULI {dst}, {scale}")
-            self._emit(f"DIV {dst}, {tmp}")
+            fp = self._get_fp_emitter()
+            if fp is None:
+                return
+            scope_key = self._active_ctx or "__cpu0__"
+            rhs_slot = self._alloc_loop_slot(scope_key)
+            try:
+                self._emit_expr_to_reg(expr.right, "M")
+                self._emit_frame_store(rhs_slot, "M", "divFP rhs")
+                self._emit_expr_to_reg(expr.left, dst)
+                self._emit_frame_load(rhs_slot, "K", "divFP rhs")
+                fp.emit_div_fp(dst, "K", self.lines)
+                self._sync_pc_from_lines()
+            finally:
+                self._release_loop_slot(scope_key, rhs_slot)
 
         elif isinstance(expr, Alloc):
             if self._heap_emitter is None:

@@ -10,6 +10,7 @@ from parser import parse_file
 from validate import validate_program
 import layout
 from print_layout import print_layout
+from peephole import optimize_lines
 
 try:
     from emit import emit_program
@@ -83,6 +84,7 @@ def resolve_labels(lines: list[str]) -> tuple[list[str], dict[str, int], list[st
 def compile_file(
     source_path: Path,
     out_asm: Path | None = None,
+    use_peephole: bool = False,
     out_bin: Path | None = None,
     show_layout: bool = False,
     resolve_addr: bool = False,
@@ -113,10 +115,30 @@ def compile_file(
         for err in em.errors:
             print("  -", err)
         return 1
+    
+    asm_lines = em.lines
+    if use_peephole:
+        asm_lines, peep_stats = optimize_lines(asm_lines)
+        noop = getattr(peep_stats, "removed_noop_moves", 0)
+        folded = getattr(peep_stats, "folded_frame_base_to_ld", 0)
+        dedup_fb = getattr(peep_stats, "removed_redundant_frame_base", 0)
+        stx_ldx = getattr(peep_stats, "forwarded_store_to_load", 0)
+        zero = getattr(peep_stats, "removed_redundant_zero", 0)
+        addi_k = getattr(peep_stats, "folded_add_k_to_addi", 0)
+        print(
+            f"\n[PEEPHOLE] {peep_stats.total_removed} acties "
+            f"(passes={peep_stats.passes}, "
+            f"noop={noop}, "
+            f"fold_fb={folded}, "
+            f"dedup_fb={dedup_fb}, "
+            f"stx->ldx={stx_ldx}, "
+            f"zero={zero}, "
+            f"addi_k={addi_k})"
+        )
 
-    final_lines = em.lines
+    final_lines = asm_lines
     if resolve_addr:
-        final_lines, label_map, lbl_errors = resolve_labels(em.lines)
+        final_lines, label_map, lbl_errors = resolve_labels(asm_lines)
         if lbl_errors:
             print(f"[LABEL FOUT] {source_path}")
             for err in lbl_errors:
@@ -185,6 +207,12 @@ def main() -> int:
     ap.add_argument("--layout", action="store_true", help="Print pretty layout-tabel")
     ap.add_argument("--resolve-labels", action="store_true", help="Vervang spronglabels door numerieke PC-adressen")
     ap.add_argument("--assemble", action="store_true", help="Assembleer output met assemblerV3.assemble()")
+    ap.add_argument(
+        "--peephole",
+        action="store_true",
+        help="Voer lokale peephole-optimalisatie uit vóór label-resolutie",
+    )
+
     args = ap.parse_args()
     return compile_file(
         source_path=args.source,
@@ -193,6 +221,7 @@ def main() -> int:
         show_layout=args.layout,
         resolve_addr=args.resolve_labels,
         assemble_machine=args.assemble,
+        use_peephole=args.peephole,
     )
 
 

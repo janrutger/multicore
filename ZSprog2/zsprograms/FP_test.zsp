@@ -1,0 +1,51 @@
+MAP {
+    POOL 128
+    SCALE 1000
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        a(0)
+        b(0)
+        neg_a(0)
+        prod(0)
+        quot(0)
+        nested(0)
+        roundtrip(0)
+        prod_np(0)
+        prod_nn(0)
+        quot_np(0)
+        round_neg(0)
+    }
+
+    a = toFP(3)
+    b = toFP(2)
+    neg_a = toFP(-3)
+
+    prod = mulFP(a, b)
+    quot = divFP(a, b)
+    nested = mulFP(divFP(toFP(6), toFP(2)), toFP(4))
+    roundtrip = fromFP(prod)
+
+    prod_np = mulFP(neg_a, b)
+    prod_nn = mulFP(neg_a, toFP(-2))
+    quot_np = divFP(neg_a, b)
+    round_neg = fromFP(prod_np)
+
+    POKE(2048, prod)
+    POKE(2049, quot)
+    POKE(2050, nested)
+    POKE(2051, roundtrip)
+    POKE(2052, prod_np)
+    POKE(2053, prod_nn)
+    POKE(2054, quot_np)
+    POKE(2055, round_neg)
+
+    PRTC(70)
+    PRTC(80)
+}

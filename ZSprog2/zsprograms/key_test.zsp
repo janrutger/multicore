@@ -1,0 +1,35 @@
+MAP {
+    POOL 128
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        toets(0)
+        klaar(0)
+    }
+
+    REPEAT UNTIL (klaar == 1) {
+        toets = KEY
+        MATCH toets {
+            0 {
+                PLOT(10, 10, 12)
+            }
+            27 {
+                PRTC(88)
+                klaar = 1
+            }
+            > 31 {
+                PRTC(toets)
+                klaar = 1
+            }
+            DEFAULT {
+                PRTC(63)
+            }
+        }
+    }
+}

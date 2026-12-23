@@ -1,0 +1,21 @@
+MAP {
+    POOL 128
+    MEMORY {
+        PROGRAM 1024
+        SHARED  512
+        PRIVATE 256
+    }
+}
+
+CPU0 {
+    DECLARE {
+        vlag(0)
+    }
+
+    plot_ctx(VAL:vlag)
+    SYNC
+}
+
+CONTEXT plot_ctx(v) {
+    PLOT(10, 10, v)
+}

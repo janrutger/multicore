@@ -1,0 +1,21 @@
+MAP {
+    POOL 128
+    MEMORY {
+        PROGRAM 1024
+        SHARED  512
+        PRIVATE 256
+    }
+}
+
+CPU0 {
+    DECLARE {
+        vlag(0)
+    }
+
+    print_ctx(VAL:vlag)
+    SYNC
+}
+
+CONTEXT print_ctx(v) {
+    PRTC(v)
+}
