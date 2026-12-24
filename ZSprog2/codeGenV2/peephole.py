@@ -18,6 +18,13 @@ BARRIER_OPCODES = {
     "FAIL",
     "HALT",
     "AUTOCLOSE",
+    "MSG_START",
+    "MSG_WRITE",
+    "MSG_DONE",
+    "MSG_PROBE",
+    "MSG_OPEN",
+    "MSG_READ",
+    "MSG_CLOSE",
 }
 
 WRITE_OPCODES = {
@@ -35,6 +42,7 @@ WRITE_OPCODES = {
     "DEC",
     "IN",
     "LDX",
+    "MSG_READ",
 }
 
 _LABEL_ONLY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:\s*$")
@@ -148,7 +156,7 @@ def _reg_is_live_later_in_block(lines: list[str], start_idx: int, reg: str) -> b
             return True
         if op == "LD" and len(args) == 2 and args[1] == reg:
             return True
-        if op in {"STX", "RCONTEXT", "CONTEXT"} and reg in args:
+        if op in {"STX", "RCONTEXT", "CONTEXT", "MSG_WRITE"} and reg in args:
             return True
 
         # Writes naar `reg` doden een eerdere waarde

@@ -50,6 +50,8 @@ scalar_decl: IDENT "(" expr ")"
      | poke_stmt
      | prtc_stmt
      | plot_stmt
+     | write_stmt
+     | read_stmt
      | sync_stmt
      | atomic_stmt
      | if_stmt
@@ -58,6 +60,13 @@ scalar_decl: IDENT "(" expr ")"
      | match_stmt
      | context_call
      | assign_stmt
+
+msg_tag: INT | IDENT
+msg_expr_list: expr ("," expr)*
+msg_target_list: lvalue ("," lvalue)*
+
+write_stmt: "WRITE" "(" msg_tag ("," msg_expr_list)? ")"
+read_stmt:  "READ" "(" msg_tag ("," msg_target_list)? ")" block_body
 
 heap_stmt: "HEAP" "(" IDENT "," const_expr ")"
 free_stmt: "FREE" "(" expr ")"

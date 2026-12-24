@@ -35,10 +35,13 @@ from transformer import (
     Poke,
     PrtcStmt,
     PlotStmt,
+    MsgRead,
+    MsgWrite,
 )
 
 VALID_STRUCT_FIELD_TYPES = {"PTR", "VAL", "BLOCK"}
 INDEXABLE_STRUCT_FIELD_TYPES = {"PTR", "BLOCK"}
+MAX_MSG_PAYLOAD = 4
 
 
 @dataclass
@@ -249,6 +252,18 @@ def validate_program(program: Program) -> ValidationResult:
             elif isinstance(stmt, MatchStmt):
                 for arm in stmt.arms:
                     infer_cpu0_stmts(arm.body)
+            elif isinstance(stmt, MsgWrite):
+                _validate_msg_tag(stmt.tag, "CPU0", res)
+                _validate_msg_arity("WRITE", len(stmt.values), "CPU0", res)
+                for v in stmt.values:
+                    _check_cpu0_expr(v, structs, var_struct_types, res)
+            elif isinstance(stmt, MsgRead):
+                _validate_msg_tag(stmt.tag, "CPU0", res)
+                _validate_msg_arity("READ", len(stmt.targets), "CPU0", res)
+                for t in stmt.targets:
+                    _check_cpu0_read_target(t, cpu0_vars, structs, var_struct_types, res)
+                infer_cpu0_stmts(stmt.body)
+            
 
     infer_cpu0_stmts(cpu0.stmts)
 
@@ -333,6 +348,18 @@ def validate_program(program: Program) -> ValidationResult:
                         elif isinstance(arm, MatchCondArm):
                             _check_expr(name, arm.rhs_expr, structs, contract, param_name, res)
                         check_ctx_stmts(arm.body)
+                elif isinstance(stmt, MsgRead):
+                    res.errors.append(
+                        f"CONTEXT '{name}': READ mag alleen in CPU0 gebruikt worden"
+                    )
+                    _validate_msg_tag(stmt.tag, f"CONTEXT '{name}'", res)
+                    _validate_msg_arity("READ", len(stmt.targets), f"CONTEXT '{name}'", res)
+                    check_ctx_stmts(stmt.body)
+                elif isinstance(stmt, MsgWrite):
+                    _validate_msg_tag(stmt.tag, f"CONTEXT '{name}'", res)
+                    _validate_msg_arity("WRITE", len(stmt.values), f"CONTEXT '{name}'", res)
+                    for v in stmt.values:
+                        _check_expr(name, v, structs, contract, param_name, res)
 
         check_ctx_stmts(ctx_block.stmts)
 
@@ -488,3 +515,41 @@ def _check_expr(
         _check_expr(ctx_name, expr.right, structs, contract, param_name, res)
     elif isinstance(expr, Alloc):
         _check_expr(ctx_name, expr.size, structs, contract, param_name, res)
+
+def _validate_msg_tag(tag: object, scope_label: str, res: ValidationResult) -> None:
+    if not isinstance(tag, int) or isinstance(tag, bool):
+        res.errors.append(
+            f"{scope_label}: bericht-tag moet een oplosbare integer of CONST zijn (gevonden: {tag!r})"
+        )
+
+
+def _validate_msg_arity(kind: str, count: int, scope_label: str, res: ValidationResult) -> None:
+    if count > MAX_MSG_PAYLOAD:
+        res.errors.append(
+            f"{scope_label}: {kind} ondersteunt maximaal {MAX_MSG_PAYLOAD} waarden (gevonden: {count})"
+        )
+
+
+def _check_cpu0_read_target(
+    target: object,
+    cpu0_vars: dict[str, VarDecl],
+    structs: dict[str, StructDef],
+    var_struct_types: dict[str, str],
+    res: ValidationResult,
+) -> None:
+    if not isinstance(target, tuple) or not target:
+        res.errors.append("CPU0: ongeldig READ-doel")
+        return
+    kind = target[0]
+    if kind == "var":
+        if target[1] not in cpu0_vars:
+            res.errors.append(f"CPU0: READ naar onbekende variabele '{target[1]}'")
+    elif kind == "index":
+        if target[1] not in cpu0_vars:
+            res.errors.append(f"CPU0: READ naar onbekend blok/pointer '{target[1]}'")
+        _check_cpu0_expr(target[2], structs, var_struct_types, res)
+    elif kind == "field":
+        _check_cpu0_field(target[1], target[2], structs, var_struct_types, res, indexed=False)
+    elif kind == "field_index":
+        _check_cpu0_field(target[1], target[2], structs, var_struct_types, res, indexed=True)
+        _check_cpu0_expr(target[3], structs, var_struct_types, res)

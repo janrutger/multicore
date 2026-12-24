@@ -3,4 +3,5 @@ __pychache__/
 my_python/
 .DS_Store
 WASTE/
+build/
 

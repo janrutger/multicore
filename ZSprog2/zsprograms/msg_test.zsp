@@ -1,0 +1,104 @@
+MAP {
+    POOL 128
+    CONST TAG_PAIR = 101
+    CONST TAG_SUM  = 102
+    CONST TAG_DONE = 109
+    CONST TAG_NONE = 199
+    CONST EXPECTED_MSGS = 4
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        a(0)
+        b(0)
+        c(0)
+        part_sum(0)
+        vlag(0)
+        msgs_seen(0)
+        pair_seen(0)
+        sum_seen(0)
+        done_seen(0)
+        none_seen(0)
+        out_buf[8]
+    }
+
+    msgs_seen = 0
+    pair_seen = 0
+    sum_seen = 0
+    done_seen = 0
+    none_seen = 0
+    out_buf[0] = 1
+    out_buf[5] = 0
+
+    # Asynchrone start zonder SYNC: 2 workers op TAG_SUM + 1x TAG_PAIR + 1x lege TAG_DONE
+    vlag = 10
+    worker_sum(VAL:vlag)
+    worker_pair(VAL:vlag)
+    worker_sum(VAL:vlag)
+    worker_done(VAL:vlag)
+    out_buf[1] = 2
+
+    REPEAT UNTIL (msgs_seen == EXPECTED_MSGS) {
+        READ(TAG_PAIR, a, b, c) {
+            out_buf[2] = a
+            out_buf[3] = b
+            out_buf[4] = c
+            pair_seen = pair_seen + 1
+            msgs_seen = msgs_seen + 1
+            PRTC(80)           # 'P'
+        }
+
+        READ(TAG_SUM, part_sum) {
+            out_buf[5] = out_buf[5] + part_sum
+            sum_seen = sum_seen + 1
+            msgs_seen = msgs_seen + 1
+            PRTC(83)           # 'S'
+        }
+
+        READ(TAG_DONE) {
+            out_buf[6] = 1
+            done_seen = done_seen + 1
+            msgs_seen = msgs_seen + 1
+            PRTC(68)           # 'D'
+        }
+
+        # Mag nooit matchen of msgs_seen verhogen
+        READ(TAG_NONE, a) {
+            none_seen = 1
+            msgs_seen = msgs_seen + 1
+            PRTC(69)           # 'E'
+        }
+    }
+
+    out_buf[7] = pair_seen * 100 + sum_seen * 10 + done_seen
+    PRTC(79)                   # 'O'
+}
+
+CONTEXT worker_pair(base_val) {
+    DECLARE {
+        x(0)
+        y(0)
+        z(0)
+    }
+    x = base_val
+    y = base_val * 2 + 1
+    z = base_val * 3 + 2
+    WRITE(TAG_PAIR, x, y, z)
+}
+
+CONTEXT worker_sum(base_val) {
+    DECLARE {
+        totaal(0)
+    }
+    totaal = (base_val * 6) + 3
+    WRITE(TAG_SUM, totaal)
+}
+
+CONTEXT worker_done(base_val) {
+    WRITE(TAG_DONE)
+}

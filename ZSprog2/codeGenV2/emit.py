@@ -36,11 +36,14 @@ from transformer import (
     Alloc,
     KeyRead,
     Free,
+    MsgWrite,
+    MsgRead,
 )
 from validate import ValidationResult
 from layout import LayoutResult
 from std_mem import PrivateSlotEmitter, StdMemEmitter
 from std_fixpoint import StdFixedPointEmitter
+from std_msg import StdMsgEmitter
 
 SLOT_BASE_REG = "X"
 SLOT_ID_OFFSET = 1
@@ -87,6 +90,8 @@ class EmitterV2:
         }
 
         self._fp_emitter: StdFixedPointEmitter | None = None
+        self._msg_emitter = StdMsgEmitter(slot_base_reg=SLOT_BASE_REG, handle_reg="Y")
+
 
         self._ctx_param_tags: dict[str, str] = {}
         self._ctx_ptr_params: set[str] = set()
@@ -171,6 +176,39 @@ class EmitterV2:
     def _release_loop_slot(self, scope_key: str, slot_off: int) -> None:
         pool = self._free_loop_slots.setdefault(scope_key, [])
         pool.append(slot_off)
+
+    def _make_handle_ops(
+        self,
+        scope_key: str,
+        comment: str,
+    ) -> tuple[int, Any, Any]:
+        handle_slot = self._alloc_loop_slot(scope_key)
+
+        def store_handle(out: list[str]) -> None:
+            saved_lines = self.lines
+            self.lines = out
+            self._sync_pc_from_lines()
+            self._emit_frame_store(handle_slot, self._msg_emitter.handle_reg, comment)
+            self.lines = saved_lines
+
+        def load_handle(out: list[str]) -> None:
+            saved_lines = self.lines
+            self.lines = out
+            self._sync_pc_from_lines()
+            self._emit_frame_load(handle_slot, self._msg_emitter.handle_reg, comment)
+            self.lines = saved_lines
+
+        return handle_slot, store_handle, load_handle
+
+    def _emit_in_buffer(self, out: list[str], fn: Any) -> None:
+        saved_lines = self.lines
+        self.lines = out
+        self._sync_pc_from_lines()
+        try:
+            fn()
+        finally:
+            self._sync_pc_from_lines()
+            self.lines = saved_lines
 
     def _emit_context_block(self, ctx: Any) -> None:
         ctx_name = ctx.name or "anon"
@@ -325,6 +363,78 @@ class EmitterV2:
         shared = self.layout.segments.get("SHARED")
         base = shared.base if shared else 0
         return base + slot.offset
+
+    def _emit_read_target_store(self, target: Any, src_reg: str = "A") -> None:
+        if not isinstance(target, tuple) or not target:
+            self.errors.append("Ongeldig READ-doel")
+            return
+
+        kind = target[0]
+        if kind == "var":
+            name = target[1]
+            if src_reg != "A":
+                self._emit(f"LD A, {src_reg}")
+            p_off = self._private_scalar_offset(name)
+            if p_off is not None:
+                self._emit_frame_store(p_off, "A", name)
+            else:
+                addr = self._slot_addr(name)
+                if addr is not None:
+                    self._emit(f"STO A, {addr}  ; {name}")
+
+        elif kind == "index":
+            name, idx_expr = target[1], target[2]
+            if src_reg != "M":
+                self._emit(f"LD M, {src_reg}")
+            if self._is_pointer_var(name):
+                self._emit_expr_to_reg(idx_expr, "C")
+                self._emit_pointer_base_to_reg(name, "A")
+                self._emit(f"LDI I, {HEAP_HEADER_SIZE}")
+                self._emit("ADD I, A")
+                self._emit("ADD I, C")
+                self._emit(f"STX M, 0  ; (*{name})[i]")
+                return
+            addr = self._ctx_block_addr(name)
+            if addr is not None:
+                self._emit_expr_to_reg(idx_expr, "I")
+                self._emit(f"STX M, {addr}  ; {name}[i]")
+
+        elif kind == "field":
+            base, field_name = target[1], target[2]
+            info = self._resolve_struct_field(base, field_name)
+            if info is None:
+                return
+            field_off, _ = info
+            if src_reg != "M":
+                self._emit(f"LD M, {src_reg}")
+            self._emit_pointer_base_to_reg(base, "A")
+            self._emit(f"LDI I, {HEAP_HEADER_SIZE + field_off}")
+            self._emit("ADD I, A")
+            self._emit(f"STX M, 0  ; {base}.{field_name}")
+
+        elif kind == "field_index":
+            base, field_name, idx_expr = target[1], target[2], target[3]
+            info = self._resolve_struct_field(base, field_name)
+            if info is None:
+                return
+            field_off, ftype = info
+            if src_reg != "M":
+                self._emit(f"LD M, {src_reg}")
+            self._emit_expr_to_reg(idx_expr, "C")
+            self._emit_pointer_base_to_reg(base, "A")
+            self._emit(f"LDI I, {HEAP_HEADER_SIZE + field_off}")
+            self._emit("ADD I, A")
+            self._emit("LDX B, 0")
+            if ftype == "PTR":
+                self._emit(f"LDI I, {HEAP_HEADER_SIZE}")
+                self._emit("ADD I, B")
+            else:
+                self._emit(f"LD I, B")
+            self._emit("ADD I, C")
+            self._emit(f"STX M, 0  ; {base}.{field_name}[i]")
+
+        else:
+            self.errors.append(f"Onbekend READ-doel: {kind}")
 
     def emit(self) -> EmitResult:
         if not self.validation.ok:
@@ -672,6 +782,85 @@ class EmitterV2:
             self._heap_emitter.emit_free(ptr_reg="B", lines=self.lines)
             self._sync_pc_from_lines()
             self._label(skip_lbl)
+
+        elif isinstance(stmt, MsgWrite):
+            if not isinstance(stmt.tag, int) or isinstance(stmt.tag, bool):
+                self.errors.append(f"WRITE vereist een oplosbare integer-tag (gevonden: {stmt.tag!r})")
+                return
+            scope_key = self._active_ctx or "__cpu0__"
+            handle_slot, store_handle, load_handle = self._make_handle_ops(
+                scope_key, "msg tx handle"
+            )
+
+            expr_emitters = []
+            for val_expr in stmt.values:
+                def make_emitter(e: Any):
+                    def _emit_val(dst: str, protected: set[str], out: list[str]) -> None:
+                        if dst in protected:
+                            self.errors.append(
+                                f"WRITE payload mag niet naar protected register '{dst}' schrijven"
+                            )
+                            return
+                        self._emit_in_buffer(out, lambda: self._emit_expr_to_reg(e, dst))
+                    return _emit_val
+                expr_emitters.append(make_emitter(val_expr))
+
+            try:
+                self._msg_emitter.emit_write(
+                # self._msg_emitter.emit_write_smoke(
+                    msg_type=stmt.tag,
+                    expr_emitters=expr_emitters,
+                    lines=self.lines,
+                    store_handle=store_handle,
+                    load_handle=load_handle,
+                )
+            except (TypeError, ValueError) as exc:
+                self.errors.append(str(exc))
+            finally:
+                self._sync_pc_from_lines()
+                self._release_loop_slot(scope_key, handle_slot)
+
+        elif isinstance(stmt, MsgRead):
+            if self._active_ctx is not None:
+                self.errors.append("READ mag alleen in CPU0 gebruikt worden")
+                return
+            if not isinstance(stmt.tag, int) or isinstance(stmt.tag, bool):
+                self.errors.append(f"READ vereist een oplosbare integer-tag (gevonden: {stmt.tag!r})")
+                return
+
+            scope_key = "__cpu0__"
+            handle_slot, store_handle, load_handle = self._make_handle_ops(
+                scope_key, "msg rx handle"
+            )
+
+            target_stores = []
+            for target in stmt.targets:
+                def make_store(t: Any):
+                    def _store(src: str, protected: set[str], out: list[str]) -> None:
+                        self._emit_in_buffer(out, lambda: self._emit_read_target_store(t, src))
+                    return _store
+                target_stores.append(make_store(target))
+
+            def emit_body(protected: set[str], out: list[str]) -> None:
+                self._emit_in_buffer(
+                    out,
+                    lambda: [self._emit_stmt(s) for s in stmt.body],
+                )
+
+            try:
+                self._msg_emitter.emit_read(
+                    msg_type=stmt.tag,
+                    target_stores=target_stores,
+                    emit_body=emit_body,
+                    lines=self.lines,
+                    store_handle=store_handle,
+                    load_handle=load_handle,
+                )
+            except (TypeError, ValueError) as exc:
+                self.errors.append(str(exc))
+            finally:
+                self._sync_pc_from_lines()
+                self._release_loop_slot(scope_key, handle_slot)
 
         else:
             self.errors.append(f"Nog niet ondersteund in emitV2 (subset test3): {type(stmt).__name__}")

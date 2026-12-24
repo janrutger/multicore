@@ -275,6 +275,18 @@ class FieldIndexAssign:
     index: object
     value: object
 
+@dataclass
+class MsgWrite:
+    tag: object  # int of str (CONST-naam, later opgelost)
+    values: list[object]
+
+
+@dataclass
+class MsgRead:
+    tag: object
+    targets: list[object]  # lvalue-tuples uit var_lval/index_lval/field_lval/field_index_lval
+    body: list[object]
+
 
 _STMT_TYPES = (
     HeapInit,
@@ -293,6 +305,8 @@ _STMT_TYPES = (
     IndexAssign,
     FieldAssign,
     FieldIndexAssign,
+    MsgWrite,
+    MsgRead,
 )
 
 
@@ -542,6 +556,27 @@ class SternTransformer(Transformer):
     def IDENT(self, tok):
         return str(tok)
 
+    def msg_tag(self, items):
+        return items[0]
+
+    def msg_expr_list(self, items):
+        return list(items)
+
+    def msg_target_list(self, items):
+        return list(items)
+
+    def write_stmt(self, items):
+        tag = items[0]
+        values = items[1] if len(items) > 1 and items[1] is not None else []
+        return MsgWrite(tag=tag, values=values)
+
+    def read_stmt(self, items):
+        if len(items) == 1:
+            return MsgRead(tag=items[0], targets=[], body=[])
+        if len(items) == 2:
+            return MsgRead(tag=items[0], targets=[], body=items[1])
+        return MsgRead(tag=items[0], targets=items[1], body=items[2])
+
 
 def _eval_const_expr(expr, const_map: dict[str, int]):
     if isinstance(expr, int):
@@ -653,6 +688,24 @@ def _resolve_stmts(stmts: list[object], const_map: dict[str, int]) -> None:
                     _resolve_stmts(arm.body, const_map)
         elif isinstance(stmt, (SyncStmt, AtomicBlock)):
             _resolve_stmts(stmt.body, const_map)
+        elif isinstance(stmt, MsgWrite):
+            stmt.tag = _eval_const_expr(stmt.tag, const_map)
+            stmt.values = [_eval_const_expr(v, const_map) for v in stmt.values]
+        elif isinstance(stmt, MsgRead):
+            stmt.tag = _eval_const_expr(stmt.tag, const_map)
+            stmt.targets = [_resolve_lvalue(t, const_map) for t in stmt.targets]
+            _resolve_stmts(stmt.body, const_map)
+
+
+def _resolve_lvalue(lval, const_map: dict[str, int]):
+    if not isinstance(lval, tuple) or not lval:
+        return lval
+    kind = lval[0]
+    if kind == "index":
+        return ("index", lval[1], _eval_const_expr(lval[2], const_map))
+    if kind == "field_index":
+        return ("field_index", lval[1], lval[2], _eval_const_expr(lval[3], const_map))
+    return lval
 
 
 def _resolve_cond(cond: Cond, const_map: dict[str, int]) -> None:
