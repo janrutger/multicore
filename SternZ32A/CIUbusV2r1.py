@@ -159,7 +159,7 @@ class CIU:
     def msg_start(self, rx_msg_tag, ry_msg_size, parent_id):
         my_id = getattr(self.cpu, 'ID', 0)
 
-        print(f"[DEBUG] msg_start my_id={my_id} parent_id={parent_id} tag={rx_msg_tag} size={ry_msg_size} tx_slots={list(self.tx_slots.keys())}")
+        # print(f"[DEBUG] msg_start my_id={my_id} parent_id={parent_id} tag={rx_msg_tag} size={ry_msg_size} tx_slots={list(self.tx_slots.keys())}")
 
         if parent_id == my_id:
             neighbor_ciu = self
@@ -185,12 +185,12 @@ class CIU:
             "write_ptr": remote_write_ptr,
             "offset": 0
         }
-        print(f"[DEBUG] msg_start created tx_id={tx_id} ptr={remote_write_ptr} known={list(self.tx_slots.keys())}")
+        # print(f"[DEBUG] msg_start created tx_id={tx_id} ptr={remote_write_ptr} known={list(self.tx_slots.keys())}")
 
         return True, tx_id
 
     def msg_write(self, ry_tx_slot_id, rx_value):
-        print(f"[DEBUG] msg_write tx_id={ry_tx_slot_id} known={list(self.tx_slots.keys())}")
+        # print(f"[DEBUG] msg_write tx_id={ry_tx_slot_id} known={list(self.tx_slots.keys())}")
         if ry_tx_slot_id not in self.tx_slots:
             return False
 
@@ -209,7 +209,7 @@ class CIU:
         return False
 
     def msg_done(self, ry_tx_slot_id):
-        print(f"[DEBUG] msg_done tx_id={ry_tx_slot_id} known={list(self.tx_slots.keys())}")
+        # print(f"[DEBUG] msg_done tx_id={ry_tx_slot_id} known={list(self.tx_slots.keys())}")
         if ry_tx_slot_id not in self.tx_slots:
             return False
 
@@ -234,7 +234,7 @@ class CIU:
     def msg_open(self):
         slot = self.mailbox[self.read_pointer]
 
-        print("[DEBUG] msg_open")
+        # print("[DEBUG] msg_open")
 
         if slot["status"] != "VALID":
             return False, 0
@@ -253,14 +253,14 @@ class CIU:
         return True, rx_id
 
     def msg_probe(self, expected_tag):
-        print("[DEBUG] msg_probe")
+        # print("[DEBUG] msg_probe")
         slot = self.mailbox[self.read_pointer]
         if slot["status"] == "VALID" and slot["msg_tag"] == expected_tag:
             return True
         return False
 
     def msg_read(self, ry_read_slot_id):
-        print("[DEBUG] msg_read")
+        # print("[DEBUG] msg_read")
         if ry_read_slot_id not in self.rx_slots:
             return False, 0
 
@@ -280,7 +280,7 @@ class CIU:
         return True, val
 
     def msg_close(self, ry_read_slot_id):
-        print("[DEBUG] msg_close")
+        # print("[DEBUG] msg_close")
         if ry_read_slot_id not in self.rx_slots:
             return False
 
