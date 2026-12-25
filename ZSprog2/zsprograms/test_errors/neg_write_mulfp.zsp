@@ -1,0 +1,22 @@
+MAP {
+    POOL 128
+    SCALE 1000
+    CONST TAG_FP = 211
+    MEMORY {
+        PROGRAM 1024
+        SHARED  512
+        PRIVATE 256
+    }
+}
+
+CPU0 {
+    DECLARE {
+        v(10)
+    }
+    w_fp(VAL:v)
+    SYNC
+}
+
+CONTEXT w_fp(x) {
+    WRITE(TAG_FP, mulFP(x, x))
+}

@@ -10,7 +10,7 @@ MAP {
 
     CONST TAG_PIXEL = 201
     CONST TAG_DONE  = 209
-    CONST EXPECTED_DONE = 8
+    CONST EXPECTED_DONE = 36
 
     # cursor_state[0] = volgende regel (0..IMG_H)
     # cursor_state[1] = 1 wanneer alle regels zijn uitgedeeld, anders 0
@@ -57,6 +57,45 @@ CPU0 {
     mandel_msg_worker(BLOCK:cursor_state)
     mandel_msg_worker(BLOCK:cursor_state)
     mandel_msg_worker(BLOCK:cursor_state)
+
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+    mandel_msg_worker(BLOCK:cursor_state)
+
+
+
+    
 
     REPEAT UNTIL (done_seen == EXPECTED_DONE) {
         READ(TAG_PIXEL, px, py, color) {

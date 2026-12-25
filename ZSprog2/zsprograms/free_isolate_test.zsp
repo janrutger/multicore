@@ -1,0 +1,32 @@
+MAP {
+    POOL 128
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        heap_buf[64]
+        p(0)
+    }
+
+    HEAP(heap_buf, 64)
+    p = ALLOC(4)
+    p[0] = 99
+    POKE(2560, p)
+    POKE(2561, p[0])
+    PRTC(65)        # 'A' (na ALLOC)
+
+    FREE(p)
+    PRTC(70)        # 'F' (na FREE)
+
+    p = ALLOC(4)
+    p[0] = 77
+    POKE(2562, p)
+    POKE(2563, p[0])
+    FREE(p)
+    PRTC(79)        # 'O' (na hergebruik + FREE)
+}

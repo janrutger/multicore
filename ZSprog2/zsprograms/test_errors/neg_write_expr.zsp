@@ -1,0 +1,17 @@
+MAP {
+    POOL 128
+    CONST TAG_TEST = 210
+    MEMORY {
+        PROGRAM 1024
+        SHARED  512
+        PRIVATE 256
+    }
+}
+
+CPU0 {
+    DECLARE {
+        a(10)
+        b(20)
+    }
+    WRITE(TAG_TEST, a + b)
+}

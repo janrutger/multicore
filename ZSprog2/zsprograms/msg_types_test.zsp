@@ -1,0 +1,87 @@
+MAP {
+    POOL 160
+    CONST TAG_BLK = 220
+    CONST TAG_PTR = 221
+    CONST TAG_DONE = 229
+    CONST EXPECTED_MSGS = 3
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        heap_buf[64]
+        data_blk[4]
+        p_data(0)
+
+        got_blk_addr(0)
+        got_ptr_addr(0)
+        got_tag(0)
+        msgs_seen(0)
+        tmp(0)
+    }
+
+    HEAP(heap_buf, 64)
+    data_blk[0] = 42
+    p_data = ALLOC(4)
+    p_data[0] = 99
+    p_data[1] = 0
+
+    msgs_seen = 0
+    worker_blk(BLOCK:data_blk)
+    worker_ptr(PTR:p_data)
+    worker_done(VAL:got_tag)
+
+    # SYNC
+
+    REPEAT UNTIL (msgs_seen == EXPECTED_MSGS) {
+        READ(TAG_BLK, got_blk_addr) {
+            msgs_seen = msgs_seen + 1
+            # got_blk_addr[0] = 42
+            tmp = got_blk_addr[0]
+            PRTC(66)    # 'B'
+        }
+
+        READ(TAG_PTR, got_ptr_addr) {
+            msgs_seen = msgs_seen + 1
+            PRTC(80)    # 'P'
+
+            FREE(p_data)
+        }
+
+        READ(TAG_DONE) {
+            msgs_seen = msgs_seen + 1
+            PRTC(68)    # 'D'
+        }
+    }
+
+    POKE(2560, got_blk_addr)
+    POKE(2561, got_ptr_addr)
+    POKE(2562, p_data[0])
+    POKE(2563, p_data[1])
+    # FREE(p_data)
+    PRTC(79)            # 'O'
+}
+
+CONTEXT worker_blk(b) {
+    WRITE(TAG_BLK, b)
+}
+
+CONTEXT worker_ptr(p) {
+    DECLARE {
+        som(0)
+    }
+    ATOMIC p {
+        som = p[0] + 1
+        p[0] = som
+        p[1] = 123
+     }
+    WRITE(TAG_PTR, p)
+}
+
+CONTEXT worker_done(dummy) {
+    WRITE(TAG_DONE)
+}
