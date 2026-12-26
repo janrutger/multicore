@@ -6,6 +6,13 @@ from dataclasses import fields, is_dataclass
 from pathlib import Path
 from lark import Lark
 
+from layout import (
+    ProgramLayoutError,
+    compute_layout,
+    format_layout_text,
+    write_layout_json,
+    write_layout_text,
+)
 from transformer import Program, SternV3Transformer, resolve_constants
 from validate import ProgramValidationError, validate_program
 
@@ -74,15 +81,27 @@ def ast_to_json(program: Program) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Parse en valideer een ZSprog3-bestand")
+    ap = argparse.ArgumentParser(description="Parse, valideer en bereken layout voor ZSprog3")
     ap.add_argument("input", type=Path, help="Pad naar .zsp-bestand")
     ap.add_argument("-o", "--out", type=Path, help="Schrijf AST als JSON naar dit pad")
+    ap.add_argument("--dump-layout", type=Path, help="Schrijf frame-layout als JSON naar dit pad")
+    ap.add_argument("--align", type=int, default=1, help="Alignment binnen frame (standaard 1)")
+    ap.add_argument(
+        "--header-words",
+        type=int,
+        default=0,
+        help="Headerwoorden per gedeclareerd blok (standaard 0)",
+    )
     ap.add_argument("--no-resolve", action="store_true", help="Sla resolve_constants over")
     ap.add_argument("--no-validate", action="store_true", help="Sla validate_program over")
+    ap.add_argument("--no-layout", action="store_true", help="Sla compute_layout over")
+    ap.add_argument("--dump-layout-txt", type=Path, help="Schrijf leesbare layout naar dit pad")
+    ap.add_argument("--print-layout", action="store_true", help="Print leesbare layout naar stdout")
     args = ap.parse_args(argv)
 
     resolve = not args.no_resolve
     validate = not args.no_validate
+    do_layout = not args.no_layout
 
     source = args.input.read_text(encoding="utf-8")
     tree = get_parser().parse(source)
@@ -103,7 +122,31 @@ def main(argv: list[str] | None = None) -> int:
         args.out.write_text(ast_to_json(program) + "\n", encoding="utf-8")
         print(f"AST weggeschreven naar {args.out}")
 
-    if validation_failed:
+    layout_failed = False
+    if do_layout:
+        try:
+            layout = compute_layout(
+                program,
+                align=args.align,
+                header_per_block=args.header_words,
+                already_resolved=resolve,
+                strict=True,
+            )
+            
+            if args.print_layout:
+                print(format_layout_text(layout))
+            if args.dump_layout is not None:
+                write_layout_json(layout, args.dump_layout)
+                print(f"Layout weggeschreven naar {args.dump_layout}")
+            if args.dump_layout_txt is not None:
+                write_layout_text(layout, args.dump_layout_txt)
+                print(f"Leesbare layout weggeschreven naar {args.dump_layout_txt}")
+    
+        except ProgramLayoutError as exc:
+            layout_failed = True
+            print(f"LAYOUTFOUTEN:\n{exc}")
+
+    if validation_failed or layout_failed:
         return 2
 
     print(f"OK: {len(program.blocks)} blokken, pool={program.map_config.pool}")
