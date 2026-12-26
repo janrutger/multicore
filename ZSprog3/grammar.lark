@@ -1,0 +1,121 @@
+?start: program
+
+program: map_block cpu0_block context_block*
+
+// --- MAP (constanten en geheugen) ---
+map_block: "MAP" "{" map_item* "}"
+map_item: pool_stmt
+        | const_stmt
+        | memory_block
+
+pool_stmt: "POOL" INT
+const_stmt: "CONST" IDENT "=" const_expr
+memory_block: "MEMORY" "{" mem_entry+ "}"
+mem_entry: MEM_SEG INT
+
+MEM_SEG: "PROGRAM" | "SHARED" | "PRIVATE"
+
+?const_expr: const_expr "+" const_term   -> const_add
+           | const_expr "-" const_term   -> const_sub
+           | const_term
+?const_term: const_term "*" const_factor -> const_mul
+           | const_term "/" const_factor -> const_div
+           | const_term "%" const_factor -> const_mod
+           | const_factor
+?const_factor: INT                       -> const_int
+              | "-" const_factor         -> const_neg
+              | IDENT                    -> const_ident
+              | "(" const_expr ")"
+
+// --- BLOCKS & DECLARATIONS ---
+cpu0_block: "CPU0" "{" declare_block? stmt* "}"
+context_block: "CONTEXT" IDENT "(" IDENT? ")" "{" declare_block? stmt* "}"
+
+declare_block: "DECLARE" "{" decl_item* "}"
+decl_item: block_decl
+         | scalar_decl
+
+block_decl: IDENT "[" const_expr "]"
+scalar_decl: IDENT "(" const_expr ")"
+
+// --- STATEMENTS ---
+?stmt: assign_stmt
+     | poke_stmt
+     | prtc_stmt
+     | plot_stmt
+     | write_stmt
+     | read_stmt
+     | sync_stmt
+     | atomic_stmt
+     | if_stmt
+     | repeat_times_stmt
+     | repeat_until_stmt
+     | match_stmt
+     | context_call
+
+msg_tag: INT | IDENT
+msg_atom_list: atom ("," atom)*
+msg_target_list: lvalue ("," lvalue)*
+
+write_stmt: "WRITE" "(" msg_tag ("," msg_atom_list)? ")"
+read_stmt:  "READ" "(" msg_tag ("," msg_target_list)? ")" block_body
+
+poke_stmt: "POKE" "(" atom "," atom ")"
+prtc_stmt: "PRTC" "(" atom ")"
+plot_stmt: "PLOT" "(" atom "," atom "," atom ")"
+
+sync_stmt: "SYNC" block_body?
+atomic_stmt: "ATOMIC" IDENT block_body
+block_body: "{" stmt* "}"
+
+if_stmt: "IF" "(" cond ")" block_body ("ELSE" block_body)?
+repeat_times_stmt: "REPEAT" "TIMES" const_expr block_body
+repeat_until_stmt: "REPEAT" "UNTIL" "(" cond ")" block_body
+
+match_stmt: "MATCH" atom "{" match_arm* "}"
+match_arm: "DEFAULT" block_body          -> match_default
+         | COMP_OP atom block_body       -> match_cond
+         | atom block_body               -> match_value
+
+context_call: IDENT "(" ctx_arg ")"
+ctx_arg: CTX_TAG ":" IDENT
+CTX_TAG: "VAL" | "BLOCK"
+
+assign_stmt: lvalue "=" expr
+
+?lvalue: IDENT "[" expr "]"              -> index_lval
+       | IDENT                           -> var_lval
+
+atom: "-" INT                            -> neg_int
+    | INT                                -> int_atom
+    | IDENT                              -> var_atom
+
+// --- CONDITIONS & EXPRESSIONS ---
+cond: cond_atom
+cond_atom: expr COMP_OP expr
+COMP_OP: "==" | ">" | "<"
+
+?expr: expr "+" term                     -> add
+     | expr "-" term                     -> sub
+     | term
+
+?term: term "*" factor                   -> mul
+     | term "/" factor                   -> div
+     | term "%" factor                   -> mod
+     | factor
+
+?factor: "KEY"                           -> key_expr
+       | IDENT "[" expr "]"              -> index_read
+       | "-" factor                      -> neg
+       | "(" expr ")"
+       | INT
+       | IDENT
+
+// --- LEXER ---
+IDENT: /[a-zA-Z_][a-zA-Z0-9_]*/
+INT: /[0-9]+/
+COMMENT: /#[^\n]*/
+
+%import common.WS
+%ignore WS
+%ignore COMMENT

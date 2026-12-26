@@ -1,0 +1,83 @@
+MAP {
+    POOL 128
+
+    CONST TAG_DATA = 200 + 1
+    CONST TAG_DONE = TAG_DATA + 8
+    CONST OFF_SUM  = 0
+    CONST OFF_CNT  = 1
+
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 1024
+    }
+}
+
+CPU0 {
+    DECLARE {
+        arena[4]
+        sum(0)
+        cnt(0)
+        done(0)
+        k(0)
+        draw_x(10)
+        draw_y(20)
+        draw_col(1)
+    }
+
+    arena[OFF_SUM] = 0
+    arena[OFF_CNT] = 0
+
+    worker(BLOCK:arena)
+    SYNC
+
+    k = KEY
+    IF (KEYg > 0) {
+        PLOT(draw_x, draw_y, draw_col)
+    }
+
+    REPEAT UNTIL (done == 1) {
+        READ(TAG_DATA, sum, cnt) {
+            POKE(1200, sum)
+            POKE(1201, cnt)
+        }
+        READ(TAG_DONE) {
+            done = 1
+        }
+    }
+
+    MATCH cnt {
+        0 {
+            PRTC(63)
+        }
+        > 0 {
+            PRTC(79)
+        }
+        DEFAULT {
+            PRTC(88)
+        }
+    }
+}
+
+CONTEXT worker(buf) {
+    DECLARE {
+        i(0)
+        local_sum(0)
+        local_cnt(0)
+        val(0)
+    }
+
+    REPEAT TIMES 3 {
+        ATOMIC buf {
+            val = buf[i]
+            local_sum = local_sum + val
+            local_cnt = local_cnt + 1
+            buf[OFF_SUM] = local_sum
+            buf[OFF_CNT] = local_cnt
+        }
+        i = i + 1
+    }
+
+    WRITE(TAG_DATA, local_sum, local_cnt)
+    WRITE(TAG_DONE)
+}
