@@ -90,29 +90,28 @@ def validate_program(program: Program, *, strict: bool = True) -> list[Validatio
         params_set: set[str] = set(block.params)
 
         if block.declare:
-            for v in block.declare.vars:
-                if v.name in const_names:
-                    err(bname, f"Declaratie '{v.name}' botst met MAP CONST")
-                if v.name in scalars or v.name in blocks_decl or v.name in params_set:
-                    err(bname, f"Dubbele declaratie '{v.name}'")
-                if v.kind == "scalar":
-                    scalars.add(v.name)
-                elif v.kind == "block":
-                    blocks_decl.add(v.name)
-                    if isinstance(v.array_size, int) and v.array_size <= 0:
-                        err(bname, f"Blok '{v.name}' moet grootte > 0 hebben")
+            for decl in block.declare.vars:
+                if decl.name in const_names:
+                    err(bname, f"Declaratie '{decl.name}' botst met MAP CONST")
+                if decl.name in scalars or decl.name in blocks_decl or decl.name in params_set:
+                    err(bname, f"Dubbele declaratie '{decl.name}'")
+                if decl.kind == "scalar":
+                    scalars.add(decl.name)
+                elif decl.kind == "block":
+                    if block.kind != "CPU0":
+                        err(bname, f"Gedeeld blok '{decl.name}' mag alleen in CPU0 gedeclareerd worden")
+                    blocks_decl.add(decl.name)
+                    if isinstance(decl.array_size, int) and decl.array_size <= 0:
+                        err(bname, f"Blok '{decl.name}' moet grootte > 0 hebben")
                 else:
-                    err(bname, f"Onbekend decl-type '{v.kind}' voor '{v.name}'")
+                    err(bname, f"Onbekend decl-type '{decl.kind}' voor '{decl.name}'")
 
-        # Schatting van PRIVATE-gebruik (zonder header/alignment-overhead; exacte layout volgt later)
+        # Schatting van PRIVATE-framegebruik (alleen scalars; shared blocks vallen onder SHARED/POOL)
         private_limit = mem_sizes.get("PRIVATE")
         if private_limit is not None:
-            needed = len(scalars) + sum(
-                v.array_size for v in (block.declare.vars if block.declare else [])
-                if v.kind == "block" and isinstance(v.array_size, int)
-            )
-            if needed > private_limit:
-                err(bname, f"Declaraties ({needed}) overschrijden PRIVATE ({private_limit})")
+            needed_private = len(scalars)
+            if needed_private > private_limit:
+                err(bname, f"Scalaire declaraties ({needed_private}) overschrijden PRIVATE ({private_limit})")
 
         declared_all = scalars | blocks_decl | params_set
         indexable_blocks = blocks_decl | params_set
@@ -159,6 +158,20 @@ def validate_program(program: Program, *, strict: bool = True) -> list[Validatio
                 return
             err(bname, f"Ongeldige atom op rand: {node!r}")
 
+        program_limit = mem_sizes.get("PROGRAM")
+
+        def check_poke_addr(addr_node: object) -> None:
+            if isinstance(addr_node, bool):
+                return
+            if isinstance(addr_node, int):
+                if addr_node < 0:
+                    err(bname, f"POKE-adres mag niet negatief zijn ({addr_node})")
+                elif program_limit is not None and addr_node < program_limit:
+                    err(
+                        bname,
+                        f"POKE naar adres {addr_node} valt binnen read-only PROGRAM-geheugen (0..{program_limit - 1})",
+                    )
+
         def check_cond(cond: Cond) -> None:
             for atom_cond in cond.atoms:
                 if isinstance(atom_cond, CondAtom):
@@ -179,6 +192,7 @@ def validate_program(program: Program, *, strict: bool = True) -> list[Validatio
                     check_expr(st.value)
                 elif isinstance(st, Poke):
                     check_atom(st.address)
+                    check_poke_addr(st.address)
                     check_atom(st.value)
                 elif isinstance(st, PrtcStmt):
                     check_atom(st.char_expr)

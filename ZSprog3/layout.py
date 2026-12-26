@@ -260,7 +260,10 @@ def compute_layout(
         errors.append(
             LayoutError("SHARED", f"SHARED overschreden: {shared_cursor} > {shared_limit}")
         )
-    if pool_limit > 0 and len(shared_blocks) > pool_limit:
+        
+    if pool_limit <= 0:
+        errors.append(LayoutError("POOL", "POOL moet een positief geheel getal zijn"))
+    elif len(shared_blocks) > pool_limit:
         errors.append(
             LayoutError(
                 "POOL",

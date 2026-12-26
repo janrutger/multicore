@@ -1,0 +1,88 @@
+MAP {
+    POOL 128
+
+    CONST TAG_DONE = 210
+    CONST ACC_BAL  = 0
+    CONST ACC_OPS  = 1
+
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        acc[4]
+        done_cnt(0)
+        bal(0)
+        ops(0)
+    }
+
+    acc[ACC_BAL] = 100
+    acc[ACC_OPS] = 0
+
+    deposit(BLOCK:acc)
+    withdraw(BLOCK:acc)
+
+    REPEAT UNTIL (done_cnt > 1) {
+        READ(TAG_DONE) {
+            done_cnt = done_cnt + 1
+        }
+    }
+
+    ATOMIC acc {
+        bal = acc[ACC_BAL]
+        ops = acc[ACC_OPS]
+    }
+
+    POKE(2058, bal)
+    POKE(2059, ops)
+}
+
+CONTEXT deposit(acct) {
+    DECLARE {
+        i(0)
+        cur(0)
+        ops_cur(0)
+    }
+
+    REPEAT TIMES 4 {
+        ATOMIC acct {
+            cur = acct[ACC_BAL]
+            cur = cur + 25
+            acct[ACC_BAL] = cur
+
+            ops_cur = acct[ACC_OPS]
+            ops_cur = ops_cur + 1
+            acct[ACC_OPS] = ops_cur
+        }
+        i = i + 1
+    }
+
+    WRITE(TAG_DONE)
+}
+
+CONTEXT withdraw(acct) {
+    DECLARE {
+        i(0)
+        cur(0)
+        ops_cur(0)
+    }
+
+    REPEAT TIMES 3 {
+        ATOMIC acct {
+            cur = acct[ACC_BAL]
+            cur = cur - 30
+            acct[ACC_BAL] = cur
+
+            ops_cur = acct[ACC_OPS]
+            ops_cur = ops_cur + 1
+            acct[ACC_OPS] = ops_cur
+        }
+        i = i + 1
+    }
+
+    WRITE(TAG_DONE)
+}

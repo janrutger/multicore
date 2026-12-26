@@ -33,6 +33,7 @@ from transformer import (
 )
 
 SLOT_BASE_REG = "X"
+HANDLE_REG = "Y"
 TRANSFER_REG = "Z"
 INDEX_REG = "I"
 
@@ -44,7 +45,7 @@ MAX_CPU_SLOTS = 3
 MAX_MSG_PAYLOAD = 4
 
 SCRATCH_REGS = ("A", "B", "C", "K", "L", "M")
-ALL_REGS = (INDEX_REG, *SCRATCH_REGS, SLOT_BASE_REG, TRANSFER_REG)
+ALL_REGS = (INDEX_REG, HANDLE_REG, *SCRATCH_REGS, SLOT_BASE_REG, TRANSFER_REG)
 
 MUTATING_DEST_OPS = frozenset({
     "LDI", "LD", "LDX", "IN", "ADD", "SUB", "MUL", "DIV", "MOD", "INC", "DEC",
@@ -70,7 +71,7 @@ class ScratchAllocator:
 
     def pin(self, *regs: str) -> None:
         for r in regs:
-            if r not in (SLOT_BASE_REG, TRANSFER_REG, INDEX_REG):
+            if r not in (SLOT_BASE_REG, TRANSFER_REG, INDEX_REG, HANDLE_REG):
                 self._pinned.add(r)
 
     def unpin(self, *regs: str) -> None:
@@ -78,7 +79,7 @@ class ScratchAllocator:
             self._pinned.discard(r)
 
     def acquire(self, preferred: str | None = None, avoid: set[str] | None = None) -> str:
-        blocked = (avoid or set()) | self._pinned | {SLOT_BASE_REG, TRANSFER_REG, INDEX_REG}
+        blocked = (avoid or set()) | self._pinned | {SLOT_BASE_REG, TRANSFER_REG, INDEX_REG, HANDLE_REG}
         if preferred and preferred not in blocked and preferred in self._pool:
             self._pinned.add(preferred)
             return preferred
@@ -232,8 +233,8 @@ class ZSprog3Emitter:
         self._emit_scalar_inits(cpu0, cpu0_layout)
         for stmt in cpu0.stmts:
             self._emit_stmt(stmt)
+        
         self._emit_epilogue_slot_release("cpu0")
-        self._emit("HALT")
         self._label(fail_halt_lbl)
         self._emit("HALT")
         self._end_scope()
@@ -279,9 +280,8 @@ class ZSprog3Emitter:
             self._emit_stmt(stmt)
 
         self._emit_epilogue_slot_release(f"ctx:{ctx_name}")
-        self._emit("AUTOCLOSE")
         self._label(fail_close_lbl)
-        self._emit("AUTOCLOSE")
+        self._emit("AUTOCLOSE") 
         self._end_scope()
 
     def _begin_scope(
@@ -634,34 +634,35 @@ class ZSprog3Emitter:
                 self.errors.append(f"WRITE heeft meer dan {MAX_MSG_PAYLOAD} waarden")
                 return
             handle_slot = self._alloc_tmp_frame_slot()
-            self._emit(f"LDI {INDEX_REG}, {len(stmt.values)}")
+            self._emit(f"LDI {HANDLE_REG}, {len(stmt.values)}")
             self._emit(f"LDI B, {stmt.tag}")
-            self._emit(f"MSG_START B, {INDEX_REG}")
-            self._emit_frame_store(handle_slot, INDEX_REG, "tx handle")
+            self._emit(f"MSG_START B, {HANDLE_REG}")
+            self._emit_frame_store(handle_slot, HANDLE_REG, "tx handle")
             for val in stmt.values:
                 self._emit_expr(val, "A")
-                self._emit_frame_load(handle_slot, INDEX_REG, "tx handle")
-                self._emit(f"MSG_WRITE {INDEX_REG}, A")
-            self._emit_frame_load(handle_slot, INDEX_REG, "tx handle")
-            self._emit(f"MSG_DONE {INDEX_REG}")
+                self._emit_frame_load(handle_slot, HANDLE_REG, "tx handle")
+                self._emit(f"MSG_WRITE {HANDLE_REG}, A")
+            self._emit_frame_load(handle_slot, HANDLE_REG, "tx handle")
+            self._emit(f"MSG_DONE {HANDLE_REG}")
 
         elif isinstance(stmt, MsgRead):
             if len(stmt.targets) > MAX_MSG_PAYLOAD:
                 self.errors.append(f"READ heeft meer dan {MAX_MSG_PAYLOAD} doelen")
                 return
+            
             skip_lbl = self._new_label("msg_skip")
             handle_slot = self._alloc_tmp_frame_slot()
             self._emit(f"LDI B, {stmt.tag}")
             self._emit("MSG_PROBE B")
             self._emit(f"FAIL {skip_lbl}")
-            self._emit(f"MSG_OPEN {INDEX_REG}")
-            self._emit_frame_store(handle_slot, INDEX_REG, "rx handle")
+            self._emit(f"MSG_OPEN {HANDLE_REG}")
+            self._emit_frame_store(handle_slot, HANDLE_REG, "rx handle")
             for target in stmt.targets:
-                self._emit_frame_load(handle_slot, INDEX_REG, "rx handle")
-                self._emit(f"MSG_READ {INDEX_REG}, A")
+                self._emit_frame_load(handle_slot, HANDLE_REG, "rx handle")
+                self._emit(f"MSG_READ {HANDLE_REG}, A")
                 self._emit_store_lvalue(target, "A")
-            self._emit_frame_load(handle_slot, INDEX_REG, "rx handle")
-            self._emit(f"MSG_CLOSE {INDEX_REG}")
+            self._emit_frame_load(handle_slot, HANDLE_REG, "rx handle")
+            self._emit(f"MSG_CLOSE {HANDLE_REG}")
             for inner in stmt.body:
                 self._emit_stmt(inner)
             self._label(skip_lbl)
@@ -679,6 +680,7 @@ class ZSprog3Emitter:
                 self._emit_frame_store(FRAME_BODY_OFFSET + bl.offsets[name], src_reg, name)
             else:
                 self.errors.append(f"Onbekend READ-doel '{name}'")
+
         elif target[0] == "index":
             name, idx_expr = target[1], target[2]
             addr = self._shared_block_addr(name)

@@ -22,7 +22,7 @@ CPU0 {
         k(0)
         draw_x(10)
         draw_y(20)
-        draw_col(1)
+        draw_col(12)
     }
 
     arena[OFF_SUM] = 0
@@ -31,15 +31,21 @@ CPU0 {
     worker(BLOCK:arena)
     SYNC
 
-    k = KEY
-    IF (k > 0) {
-        PLOT(draw_x, draw_y, draw_col)
+    k = 0
+    REPEAT UNTIL (k > 96) {
+        k = KEY
+
+        IF (k > 0) {
+            PLOT(draw_x, draw_y, draw_col)
+        }
     }
+    PRTC(k)
 
     REPEAT UNTIL (done == 1) {
         READ(TAG_DATA, sum, cnt) {
-            POKE(1200, sum)
-            POKE(1201, cnt)
+            POKE(2058, sum)
+            POKE(2059, cnt)
+            # POKE(1024, cnt)
         }
         READ(TAG_DONE) {
             done = 1
@@ -65,6 +71,7 @@ CONTEXT worker(buf) {
         local_sum(0)
         local_cnt(0)
         val(0)
+        # block[10]
     }
 
     REPEAT TIMES 3 {
