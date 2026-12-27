@@ -1,0 +1,50 @@
+MAP {
+    POOL 128
+    SCALE 1000
+
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        a(0)
+        b(0)
+        prod(0)
+        quot(0)
+        back(0)
+        neg_fp(0)
+        nested(0)
+    }
+
+    # 1. Basisconversie: 3 -> 3000, 2 -> 2000
+    a = TO_FP(3)
+    b = TO_FP(2)
+
+    # 2. Vermenigvuldigen: (3000 * 2000) / 1000 = 6000
+    prod = MUL(a, b)
+
+    # 3. Delen: (6000 * 1000) / 4000 = 1500
+    quot = DIV(prod, TO_FP(4))
+
+    # 4. Terug naar int (nearest): 1500 -> 2
+    back = FROM_FP(quot)
+
+    # 5. Negatieve waarde: -2500 -> -2500 * 2000 / 1000 = -5000
+    neg_fp = MUL(-2500, b)
+
+    # 6. Geneste MUL (check op register-/tmp-slot-conflicten):
+    #    (2000 * (3000 * 2000 / 1000)) / 1000 = (2000 * 6000) / 1000 = 12000
+    nested = MUL(b, MUL(a, b))
+
+    # Resultaten wegschrijven naar geheugen (buiten PROGRAM 0..2047)
+    POKE(2058, a)       # verwacht:  3000
+    POKE(2059, prod)    # verwacht:  6000
+    POKE(2060, quot)    # verwacht:  1500
+    POKE(2061, back)    # verwacht:     2
+    POKE(2062, neg_fp)  # verwacht: -5000
+    POKE(2063, nested)  # verwacht: 12000
+}

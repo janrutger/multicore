@@ -28,6 +28,10 @@ from transformer import (
     RepeatUntil,
     SyncStmt,
     UnaryOp,
+    DivFpExpr,
+    FromFpExpr,
+    MulFpExpr,
+    ToFpExpr,
 )
 
 
@@ -66,6 +70,10 @@ def validate_program(program: Program, *, strict: bool = True) -> list[Validatio
 
     if map_cfg.pool is None or map_cfg.pool <= 0:
         err("MAP", "POOL moet een positief geheel getal zijn")
+
+    if map_cfg.scale is not None:
+        if isinstance(map_cfg.scale, bool) or not isinstance(map_cfg.scale, int) or map_cfg.scale <= 0:
+            err("MAP", "SCALE moet een positief geheel getal zijn")
 
     for req in ("PROGRAM", "SHARED", "PRIVATE"):
         if req not in mem_sizes:
@@ -146,6 +154,28 @@ def validate_program(program: Program, *, strict: bool = True) -> list[Validatio
                 check_expr(node.operand)
                 return
             if isinstance(node, BinOp):
+                check_expr(node.left)
+                check_expr(node.right)
+                return
+            if isinstance(node, ToFpExpr):
+                if map_cfg.scale is None:
+                    err(bname, "TO_FP vereist SCALE in MAP")
+                check_expr(node.expr)
+                return
+            if isinstance(node, FromFpExpr):
+                if map_cfg.scale is None:
+                    err(bname, "FROM_FP vereist SCALE in MAP")
+                check_expr(node.expr)
+                return
+            if isinstance(node, MulFpExpr):
+                if map_cfg.scale is None:
+                    err(bname, "MUL vereist SCALE in MAP")
+                check_expr(node.left)
+                check_expr(node.right)
+                return
+            if isinstance(node, DivFpExpr):
+                if map_cfg.scale is None:
+                    err(bname, "DIV vereist SCALE in MAP")
                 check_expr(node.left)
                 check_expr(node.right)
                 return

@@ -11,6 +11,7 @@ SKIP_DIRS = {
     "docs",
     "archive",
     "WASTE",
+    "OLD-FILES",
     ".pytest_cache",
     ".mypy_cache",
 }

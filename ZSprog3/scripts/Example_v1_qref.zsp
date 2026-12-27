@@ -1,0 +1,20 @@
+MAP {
+    POOL 128
+    CONST TAG_DONE = 210
+    MEMORY { PROGRAM 2048 SHARED 1024 PRIVATE 512 }
+}
+
+CPU0 {
+    DECLARE { acc[4] done(0) res[8] }
+    worker(BLOCK:acc)
+    SYNC
+    REPEAT UNTIL (done == 1) {
+        READ(TAG_DONE) { done = 1 }
+    }
+}
+
+CONTEXT worker(buf) {
+    DECLARE { v(0) }
+    ATOMIC buf { v = buf[0] + 1  buf[0] = v }
+    WRITE(TAG_DONE)
+}

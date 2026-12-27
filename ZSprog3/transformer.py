@@ -19,8 +19,31 @@ class ConstDecl:
 @dataclass
 class MapConfig:
     pool: int | None = None
+    scale: int | None = None
     consts: list[ConstDecl] | None = None
     memory: list[MemoryEntry] | None = None
+
+
+@dataclass
+class ToFpExpr:
+    expr: object
+
+
+@dataclass
+class FromFpExpr:
+    expr: object
+
+
+@dataclass
+class MulFpExpr:
+    left: object
+    right: object
+
+
+@dataclass
+class DivFpExpr:
+    left: object
+    right: object
 
 
 @dataclass
@@ -242,16 +265,34 @@ class SternV3Transformer(Transformer):
     # --- MAP ---
     def map_block(self, items):
         pool = None
+        scale = None
         consts: list[ConstDecl] = []
         memory: list[MemoryEntry] = []
         for item in items:
             if isinstance(item, tuple) and item[0] == "POOL":
                 pool = item[1]
+            elif isinstance(item, tuple) and item[0] == "SCALE":
+                scale = item[1]
             elif isinstance(item, ConstDecl):
                 consts.append(item)
             elif isinstance(item, list):
                 memory.extend(item)
-        return MapConfig(pool=pool, consts=consts, memory=memory)
+        return MapConfig(pool=pool, scale=scale, consts=consts, memory=memory)
+
+    def scale_stmt(self, items):
+        return ("SCALE", int(items[0]))
+
+    def to_fp(self, items):
+        return ToFpExpr(items[0])
+
+    def from_fp(self, items):
+        return FromFpExpr(items[0])
+
+    def mul_fp(self, items):
+        return MulFpExpr(items[0], items[1])
+
+    def div_fp(self, items):
+        return DivFpExpr(items[0], items[1])
 
     def map_item(self, items):
         return items[0]
@@ -534,6 +575,14 @@ def resolve_constants(program: Program) -> Program:
             return CondAtom(node.op, subst_expr(node.left), subst_expr(node.right))
         if isinstance(node, Cond):
             return Cond([subst_expr(a) for a in node.atoms])
+        if isinstance(node, ToFpExpr):
+            return ToFpExpr(subst_expr(node.expr))
+        if isinstance(node, FromFpExpr):
+            return FromFpExpr(subst_expr(node.expr))
+        if isinstance(node, MulFpExpr):
+            return MulFpExpr(subst_expr(node.left), subst_expr(node.right))
+        if isinstance(node, DivFpExpr):
+            return DivFpExpr(subst_expr(node.left), subst_expr(node.right))
         return node
 
     def subst_stmt(stmt: object) -> object:

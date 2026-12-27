@@ -82,6 +82,7 @@ class ProgramLayout:
     shared_blocks: dict[str, SharedBlock]
     blocks: dict[str, BlockLayout]
     block_bindings: list[BlockBinding]
+    fp_scale: int | None = None
 
 
 def _eval_const_expr_layout(expr: object, env: dict[str, int]) -> int:
@@ -260,7 +261,7 @@ def compute_layout(
         errors.append(
             LayoutError("SHARED", f"SHARED overschreden: {shared_cursor} > {shared_limit}")
         )
-        
+
     if pool_limit <= 0:
         errors.append(LayoutError("POOL", "POOL moet een positief geheel getal zijn"))
     elif len(shared_blocks) > pool_limit:
@@ -328,6 +329,7 @@ def compute_layout(
         shared_blocks=shared_blocks,
         blocks=block_layouts,
         block_bindings=bindings,
+        fp_scale=resolved.map_config.scale,
     )
 
 
