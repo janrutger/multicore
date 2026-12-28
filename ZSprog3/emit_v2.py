@@ -186,6 +186,10 @@ class ZSprog3EmitterV2(EmitHost):
         self._x_locked = False
         self._x_bound_in_scope = False
         self._scratch = ScratchAllocator()
+        self._i_tracks_slot_base = False
+        self._y_handle_locked = False
+        self._allow_y_reload = False
+
 
         self._active_scope_key: str = "main"
         self._active_block: BlockLayout | None = None
@@ -225,14 +229,23 @@ class ZSprog3EmitterV2(EmitHost):
         return INDEX_REG
 
     def emit(self, instr: str, comment: str = "") -> None:
+        mnem, ops = _parse_instr(instr)
         if self._x_locked:
-            mnem, ops = _parse_instr(instr)
             if mnem in MUTATING_DEST_OPS and ops and ops[0] == SLOT_BASE_REG:
                 self.errors.append(f"X-LOCK: verboden mutatie van X in '{instr}'")
+                return
+        if self._y_handle_locked and not self._allow_y_reload:
+            if mnem in MUTATING_DEST_OPS and ops and ops[0] == HANDLE_REG:
+                self.errors.append(
+                    f"Y-LOCK: verboden mutatie van Y tijdens actieve MSG-sessie in '{instr}'"
+                )
                 return
         suffix = f"  ; {comment}" if comment else ""
         self.lines.append(f"    {instr}{suffix}")
         self._pc += 1
+
+        if mnem in MUTATING_DEST_OPS and ops and ops[0] == INDEX_REG:
+            self._i_tracks_slot_base = False
 
     def fresh_label(self, prefix: str) -> str:
         self._lbl_seq += 1
@@ -257,11 +270,17 @@ class ZSprog3EmitterV2(EmitHost):
         if dst == SLOT_BASE_REG:
             self.errors.append("Verboden: frame_load naar X")
             return
-        self.emit(f"LD {INDEX_REG}, {SLOT_BASE_REG}")
+        if not self._i_tracks_slot_base:
+            self.emit(f"LD {INDEX_REG}, {SLOT_BASE_REG}")
+            self._i_tracks_slot_base = True
         self.emit(f"LDX {dst}, {offset}", comment)
+        if dst == INDEX_REG:
+            self._i_tracks_slot_base = False
 
     def frame_store(self, offset: int, src: str, comment: str = "") -> None:
-        self.emit(f"LD {INDEX_REG}, {SLOT_BASE_REG}")
+        if not self._i_tracks_slot_base:
+            self.emit(f"LD {INDEX_REG}, {SLOT_BASE_REG}")
+            self._i_tracks_slot_base = True
         self.emit(f"STX {src}, {offset}", comment)
 
     def emit_expr(self, expr: Any, dst: str) -> None:
@@ -343,6 +362,13 @@ class ZSprog3EmitterV2(EmitHost):
         self.emit("AUTOCLOSE")
         self._end_scope()
 
+    def _reload_handle(self, handle_slot: int, comment: str) -> None:
+        self._allow_y_reload = True
+        try:
+            self.frame_load(handle_slot, HANDLE_REG, comment)
+        finally:
+            self._allow_y_reload = False
+
     def _begin_scope(
         self,
         scope_key: str,
@@ -358,10 +384,13 @@ class ZSprog3EmitterV2(EmitHost):
         self._tmp_free_slots[scope_key] = []
         self._x_locked = False
         self._x_bound_in_scope = False
+        self._i_tracks_slot_base = False
+        self._y_handle_locked = False
+        self._allow_y_reload = False
         self._scratch = ScratchAllocator()
         if preserve_transfer:
             self._scratch.pin(TRANSFER_REG)
-
+            
     def _end_scope(self) -> None:
         self._x_locked = False
         self._active_block = None
@@ -685,14 +714,16 @@ class ZSprog3EmitterV2(EmitHost):
                 self.emit(f"LDI {HANDLE_REG}, {len(stmt.values)}")
                 self.emit(f"LDI B, {stmt.tag}")
                 self.emit(f"MSG_START B, {HANDLE_REG}")
+                self._y_handle_locked = True
                 self.frame_store(handle_slot, HANDLE_REG, "tx handle")
                 for val in stmt.values:
                     self._emit_expr(val, "A")
-                    self.frame_load(handle_slot, HANDLE_REG, "tx handle")
+                    self._reload_handle(handle_slot, "tx handle")
                     self.emit(f"MSG_WRITE {HANDLE_REG}, A")
-                self.frame_load(handle_slot, HANDLE_REG, "tx handle")
+                self._reload_handle(handle_slot, "tx handle")
                 self.emit(f"MSG_DONE {HANDLE_REG}")
             finally:
+                self._y_handle_locked = False
                 self.release_tmp_slot(handle_slot)
 
         elif isinstance(stmt, MsgRead):
@@ -707,17 +738,19 @@ class ZSprog3EmitterV2(EmitHost):
                 self.emit("MSG_PROBE B")
                 self.emit(f"FAIL {skip_lbl}")
                 self.emit(f"MSG_OPEN {HANDLE_REG}")
+                self._y_handle_locked = True
                 self.frame_store(handle_slot, HANDLE_REG, "rx handle")
                 for target in stmt.targets:
-                    self.frame_load(handle_slot, HANDLE_REG, "rx handle")
+                    self._reload_handle(handle_slot, "rx handle")
                     self.emit(f"MSG_READ {HANDLE_REG}, A")
                     self._emit_store_lvalue(target, "A")
-                self.frame_load(handle_slot, HANDLE_REG, "rx handle")
+                self._reload_handle(handle_slot, "rx handle")
                 self.emit(f"MSG_CLOSE {HANDLE_REG}")
                 for inner in stmt.body:
                     self._emit_stmt(inner)
                 self._label(skip_lbl)
             finally:
+                self._y_handle_locked = False
                 self.release_tmp_slot(handle_slot)
 
         else:
@@ -802,6 +835,11 @@ class ZSprog3EmitterV2(EmitHost):
             if not mnemonic:
                 self.errors.append(f"Onbekende operator '{expr.op}'")
                 return
+            if isinstance(expr.right, int) and not isinstance(expr.right, bool) and dst != "K":
+                self._emit_expr(expr.left, dst)
+                self.emit(f"LDI K, {expr.right}", "binop rhs imm")
+                self.emit(f"{mnemonic} {dst}, K")
+                return
             rhs_slot = self.alloc_tmp_slot()
             try:
                 self._emit_expr(expr.right, "B")
@@ -830,6 +868,7 @@ class ZSprog3EmitterV2(EmitHost):
 
     def _label(self, name: str) -> None:
         self.labels[name] = self._pc
+        self._i_tracks_slot_base = False
         self.lines.append(f"{name}:")
 
 

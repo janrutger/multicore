@@ -1,6 +1,47 @@
+ZSprog3 v2.0.3 — Release Notes
+==============================
+
+Samenvatting
+- Immediate rhs-optimalisatie voor BinOp in ZSprog3EmitterV2 (emit_v2.py): wanneer expr.right een int is (en geen bool en dst != "K"), wordt het tijdelijke rhs_slot overgeslagen en direct LDI K, <imm> gebruikt vóór de bewerking.
+- Y-lock guard tijdens actieve MSG_WRITE/MSG_READ-sessies (_y_handle_locked) met tijdelijke _allow_y_reload-vlag in _reload_handle() (try/finally) om ongeoorloofde mutaties van Y (HANDLE_REG) af te vangen.
+- I-tracking aangescherpt: expliciete invalidering van _i_tracks_slot_base in frame_load() bij dst == INDEX_REG (naast emit()), en initialisatie van _tmp_free_slots en _y_handle_locked/_allow_y_reload in __init__ en _begin_scope().
+- Vermindert de binary-omvang van mandelbrot.zsp van 623 naar 585 woorden (-6,1%); de Y-lock guard zelf is een contract-/guard-fix zonder extra codekrimp.
+
+Tests & Verificatie
+- 8-CPU Mandelbrot-run succesvol afgerond op SternZ32A (585 woorden):
+  - 14.636.895 ticks (-4,8% t.o.v. 15.375.137 bij v2.0.2) | 2577,15 s wall-clock | 5,68 kHz host-snelheid
+  - MMU: 62.406.473 reads (-2,9%) | 8.448.703 writes (-7,2%) | 1.311 shared reads | 638 shared writes | 7 lock stalls (0,00%)
+  - Geheugendump CPU 0 bevestigt eindstatus: adres 2048 = 200 (IMG_H), adres 2049 = 1 (EXHAUSTED), CPU 0 HALT op PC 287, worker-CPU's 1..7 terug in WAIT_FOR_WORK.
+- Wall-clock steeg (+20,4%) door lagere host-snelheid (-20,9% t.o.v. 7,18 kHz) en hogere GC/TK/panel-overhead, niet door extra kloktikken.
+
+Bekende aandachtspunten
+- In emit_v2.py staat bij BinOp nog een uitgecommentarieerd oud blok (opruimen vóór commit).
+- Controleer op een nieuw/afwijkend Mandelbrot-beeld altijd de SUB-volgorde bij cy/cx-berekeningen in de ISA.
+- Host/simulator-overhead blijft de wall-clock tijd domineren (55,3% Python/TK, 24,2% GC Wezen-check, 9,5% Panel Updates).
+
+
+ZSprog3 v2.0.2 — Release Notes
+==============================
+
+Samenvatting
+- I-tracking toegevoegd in ZSprog3EmitterV2 (emit_v2.py): via _i_tracks_slot_base wordt een herhaalde LD I, X vóór frame_load() / frame_store() overgeslagen zolang I aantoonbaar gelijk is aan X.
+- Invalidering van _i_tracks_slot_base bij scope-wissels (_begin_scope), labels (_label) en elke instructie in emit() die I muteert (MUTATING_DEST_OPS met doel INDEX_REG).
+
+Tests & Verificatie
+- Gecompileerde assembly gecontroleerd op account_test.zsp, fp_smoke2.zsp en mandelbrot.zsp (mandelbrot.zsp kromp van ~790 naar ~622 instructies/woorden).
+- 8-CPU Mandelbrot-run succesvol afgerond op SternZ32A:
+  - 15.375.137 ticks | 2140,05 s wall-clock | 7,18 kHz host-snelheid
+  - MMU: 64.269.688 reads | 9.103.504 writes | 1.275 shared reads | 638 shared writes | 3 lock stalls (0,00%)
+  - Geheugendump CPU 0 bevestigt eindstatus: adres 2048 = 200 (IMG_H), adres 2049 = 1 (EXHAUSTED), CPU 0 HALT op PC 311, worker-CPU's 1..7 terug in WAIT_FOR_WORK.
+- Ter referentie (eerdere runs zonder I-tracking): 5 CPU's (34.637.136 ticks, 4697,43 s, 7,37 kHz) en 13 CPU's (17.962.134 ticks, 3006,33 s, 5,97 kHz). NB: CPU-aantal verschilt, dus geen zuivere A/B-meting van I-tracking alleen.
+
+Bekende aandachtspunten
+- Optionele defensieve check in frame_load(): expliciet _i_tracks_slot_base = False zetten bij dst == INDEX_REG (wordt nu al via emit() afgevangen).
+- Host/simulator-overhead domineert de wall-clock tijd (56,7% Python/TK, 24,0% GC Wezen-check, 8,9% Panel Updates).
+
+
 ZSprog3 v2.0.1 — Release Notes (update)
 ======================================
-
 
 Samenvatting
 - EmitHost-protocol uitgebreid met label(name) en FakeEmitHost bijgewerkt met labels-registratie en index-tracking.
