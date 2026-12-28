@@ -25,6 +25,8 @@ class EmitHost(Protocol):
 
     def emit_expr(self, expr: Any, dst: str) -> None: ...
 
+    def label(self, name: str) -> None: ...
+
     def error(self, msg: str) -> None: ...
 
 
@@ -37,6 +39,7 @@ class FakeEmitHost:
     _free_tmps: list[int] = field(default_factory=list)
     lines: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    labels: dict[str, int] = field(default_factory=dict)
 
     @property
     def slot_base_reg(self) -> str:
@@ -45,6 +48,10 @@ class FakeEmitHost:
     @property
     def index_reg(self) -> str:
         return "I"
+
+    def label(self, name: str) -> None:
+        self.labels[name] = len(self.lines)
+        self.lines.append(f"{name}:")
 
     def emit(self, instr: str, comment: str = "") -> None:
         suffix = f"  ; {comment}" if comment else ""

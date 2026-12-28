@@ -1,0 +1,77 @@
+MAP {
+    POOL 128
+    SCALE 1000
+
+    CONST BASE_OUT = 2058
+    CONST ZERO_FP  = 0
+
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        a(0)
+        b(0)
+        zero_back(0)
+        pos_div(0)
+        neg_div(0)
+        exact_neg_mul(0)
+        half_up_back(0)
+        half_down_neg(0)
+        nested_div_mul(0)
+        worker_arg(0)
+        worker_done(0)
+        worker_res(0)
+    }
+    
+    a = TO_FP(3)
+    b = TO_FP(-2)
+
+    # 0 -> 0 in FROM_FP (randgeval voor teken-logica)
+    zero_back = FROM_FP(ZERO_FP)
+
+    # Positieve en negatieve FP-deling
+    pos_div = DIV(TO_FP(7), TO_FP(2))       # 3500
+    neg_div = DIV(TO_FP(-7), TO_FP(2))      # -3500 (nearest: -4000 als half-away-from-zero)
+
+    # Exact veelvoud negatief (mag niet dubbel of verkeerd genegateerd worden)
+    exact_neg_mul = MUL(-5, b)              # (-5 * -2000) / 1000 = 10000
+
+    # Afronding rond 0.5 / -0.5 via FROM_FP
+    half_up_back = FROM_FP(1500)            # 2
+    half_down_neg = FROM_FP(-1500)          # -2
+
+    # Geneste FP-expressie met DIV en MUL
+    nested_div_mul = DIV(MUL(a, TO_FP(5)), TO_FP(3))  # (15000 * 1000) / 3000 = 5000
+
+    fp_worker(VAL:worker_arg)
+    REPEAT UNTIL (worker_done == 1) {
+        READ(250, worker_res) {
+            worker_done = 1
+        }
+    }
+
+    POKE(2058, zero_back)
+    POKE(2059, pos_div)
+    POKE(2060, neg_div)
+    POKE(2061, exact_neg_mul)
+    POKE(2062, half_up_back)
+    POKE(2063, half_down_neg)
+    POKE(2064, nested_div_mul)
+    POKE(2065, worker_res)
+}
+
+CONTEXT fp_worker(dummy) {
+    DECLARE {
+        x(0)
+        y(0)
+    }
+
+    x = TO_FP(4)
+    y = DIV(MUL(x, TO_FP(3)), TO_FP(8))
+    WRITE(250, y)
+}

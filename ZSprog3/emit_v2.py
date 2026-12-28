@@ -267,6 +267,9 @@ class ZSprog3EmitterV2(EmitHost):
     def emit_expr(self, expr: Any, dst: str) -> None:
         self._emit_expr(expr, dst)
 
+    def label(self, name: str) -> None:
+        self._label(name)
+
     def error(self, msg: str) -> None:
         self.errors.append(msg)
 

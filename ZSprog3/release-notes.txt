@@ -1,3 +1,20 @@
+ZSprog3 v2.0.1 — Release Notes (update)
+======================================
+
+Samenvatting
+- EmitHost-protocol uitgebreid met label(name) en FakeEmitHost bijgewerkt met labels-registratie en index-tracking.
+- ZSprog3EmitterV2 implementeert EmitHost.label() via _label(name).
+- StdFP (std_fp.py) opgeschoond: de hasattr-fallback en losse emit("...:")-regels in zowel de "trunc"- als de "nearest"-tak zijn vervangen door host.label().
+
+Tests & Verificatie
+- scripts/fp_smoke2.zsp toegevoegd als uitgebreidere rooktest voor fixed-point (0, negatieve deling/vermenigvuldiging, afronding rond 0.5/-0.5, geneste DIV(MUL(...), ...)) in combinatie met een CONTEXT-worker (VAL:-argument) en MSG_* communicatie.
+- Gecompileerde assembly en geheugendump (2058..2065) gecontroleerd: tmp_slot-hergebruik, X-contract, LOCK/UNLOCK-slotvrijgave en rekenresultaten kloppen.
+- "trunc"-modus geverifieerd op SternZ32A met fp_smoke2.zsp (o.a. 1500 -> 1 en -1500 -> -1 met behoud van tekenherstel).
+
+Bekende aandachtspunten
+- In emit_v2.py gebruikt ZSprog3EmitterV2 nog steeds FPConfig(scale=scale, round_mode="nearest") (nog geen CLI-schakelaar voor afrondingsmodus).
+- Een ongebruikte CONTEXT-parameter (zoals dummy in fp_worker) wordt wel in Z overgedragen, maar niet in het frame opgeslagen als deze niet in DECLARE staat.
+
 ZSprog3 v2.0 — Release Notes
 =============================
 

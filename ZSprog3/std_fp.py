@@ -68,12 +68,8 @@ class StdFP:
             return
 
         if mode == "trunc":
-            # Bij floor-DIV (//): voor negatieve dst met rest != 0 corrigeren richting 0.
-            # Gebruik teken-vlag via tmp_slot zodat exacte veelvouden (-5000000) intact blijven.
             sign_slot = self.host.alloc_tmp_slot()
-            neg_lbl = self.host.fresh_label(f"{tag}_trunc_neg")
             pos_lbl = self.host.fresh_label(f"{tag}_trunc_pos")
-            div_lbl = self.host.fresh_label(f"{tag}_trunc_div")
             done_lbl = self.host.fresh_label(f"{tag}_trunc_done")
             try:
                 self.host.emit(f"LDI {sa}, 0")
@@ -84,14 +80,14 @@ class StdFP:
                 self.host.emit(f"LDI {sa}, 1")
                 self.host.frame_store(sign_slot, sa, f"{tag} sign=1")
                 self._emit_negate_reg(dst, sa, sb, f"{tag} abs")
-                self.host.label(pos_lbl) if hasattr(self.host, "label") else self.host.emit(f"{pos_lbl}:")
+                self.host.label(pos_lbl)
                 self.host.emit(f"LDI {sa}, {scale}", "fp scale")
                 self.host.emit(f"DIV {dst}, {sa}", f"{tag} trunc")
                 self.host.frame_load(sign_slot, sa, f"{tag} load sign")
                 self.host.emit(f"TSTZ {sa}")
                 self.host.emit(f"JMPT {done_lbl}")
                 self._emit_negate_reg(dst, sa, sb, f"{tag} restore sign")
-                self.host.emit(f"{done_lbl}:")
+                self.host.label(done_lbl)
             finally:
                 self.host.release_tmp_slot(sign_slot)
             return
@@ -100,7 +96,6 @@ class StdFP:
         half = scale // 2
         sign_slot = self.host.alloc_tmp_slot()
         pos_lbl = self.host.fresh_label(f"{tag}_near_pos")
-        restore_lbl = self.host.fresh_label(f"{tag}_near_restore")
         done_lbl = self.host.fresh_label(f"{tag}_near_done")
         try:
             self.host.emit(f"LDI {sa}, 0")
@@ -111,7 +106,7 @@ class StdFP:
             self.host.emit(f"LDI {sa}, 1")
             self.host.frame_store(sign_slot, sa, f"{tag} sign=1")
             self._emit_negate_reg(dst, sa, sb, f"{tag} abs")
-            self.host.emit(f"{pos_lbl}:")
+            self.host.label(pos_lbl)
             if half > 0:
                 self.host.emit(f"LDI {sb}, {half}", "fp half")
                 self.host.emit(f"ADD {dst}, {sb}", f"{tag} round +0.5")
@@ -121,7 +116,7 @@ class StdFP:
             self.host.emit(f"TSTZ {sa}")
             self.host.emit(f"JMPT {done_lbl}")
             self._emit_negate_reg(dst, sa, sb, f"{tag} restore sign")
-            self.host.emit(f"{done_lbl}:")
+            self.host.label(done_lbl)
         finally:
             self.host.release_tmp_slot(sign_slot)
 
