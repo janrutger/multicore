@@ -1,6 +1,7 @@
 ZSprog3 v2.0.1 — Release Notes (update)
 ======================================
 
+
 Samenvatting
 - EmitHost-protocol uitgebreid met label(name) en FakeEmitHost bijgewerkt met labels-registratie en index-tracking.
 - ZSprog3EmitterV2 implementeert EmitHost.label() via _label(name).
