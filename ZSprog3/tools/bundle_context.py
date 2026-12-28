@@ -16,7 +16,7 @@ SKIP_DIRS = {
     ".mypy_cache",
 }
 SKIP_FILES = {"ref_fron_ZSprog2.md", "REF_FROM_V2.md"}
-DEFAULT_EXTS = {".py", ".lark", ".zsp", ".zs"}
+DEFAULT_EXTS = {".py", ".lark", ".zsp", ".zs", ".txt"}
 MAX_BYTES_PER_FILE = 120_000
 
 

@@ -1,0 +1,55 @@
+ZSprog3 v2.0 — Release Notes
+=============================
+
+Samenvatting
+- Nieuwe codegenerator-lijn op basis van EmitHost (emit_host.py) en ZSprog3EmitterV2 (emit_v2.py).
+- Herbruikbare fixed-point code-emitter (std_fp.py) met ondersteuning voor SCALE, TO_FP, FROM_FP, MUL en DIV.
+- Hergebruik van tijdelijke frame-slots (alloc_tmp_slot / release_tmp_slot) in v2 om framegroei en geneste expressies veiliger te maken.
+- emit.py blijft behouden als legacy v1-emitter voor cross-checking; compiler.py blokkeert SCALE en FP-expressies bij --emitter v1.
+
+Taal & AST
+- grammar.lark: SCALE <int> in MAP; TO_FP(expr), FROM_FP(expr), MUL(a, b) en DIV(a, b) in expressies.
+- transformer.py: ToFpExpr, FromFpExpr, MulFpExpr, DivFpExpr en MapConfig.scale + resolve_constants-ondersteuning.
+- validate.py: validatie van SCALE (> 0) en controle dat FP-expressies alleen gebruikt worden wanneer SCALE is ingesteld.
+- layout.py: ProgramLayout.fp_scale overgenomen uit MapConfig.scale.
+
+Compiler & Tooling
+- compiler.py: --emitter v1|v2 (standaard nog v1), FP-detectie voor v1 en aanroep van emit_program_v2.
+- scripts/fixedpoint_smoke.zsp: rooktest voor conversies, MUL, DIV, negatieve waarden en geneste MUL.
+- tools/bundle_context.py: OLD-FILES toegevoegd aan SKIP_DIRS.
+
+Bekende aandachtspunten
+- In std_fp.py gebruikt emit_v2.py FPConfig(scale=scale, round_mode="nearest"). De "trunc"-tak bevat nog een host.label()-fallback die niet in het EmitHost-protocol zit.
+
+
+
+ZSprog3 v1.0 — Release Notes (gereconstrueerd)
+=============================================
+
+Samenvatting
+- Eerste versie van ZSprog3 voor de SternZ32A multicore-architectuur (CPU0 + CONTEXT offload).
+- Keuze voor expliciete geheugen-, slot- en synchronisatiecontracten zonder verborgen runtime of garbage collection.
+- Volledige compilatiepijplijn van .zsp naar machinecode via Lark LALR, AST-transformatie, validatie, layout-berekening, emissie en assemblerV3.
+
+Taal & AST
+- Programmastructuur met MAP, CPU0 en optionele CONTEXT-workers.
+- MAP-ondersteuning voor POOL, CONST-expressies (inclusief voorwaartse referenties en cyclusdetectie) en MEMORY-segmenten (PROGRAM, SHARED, PRIVATE).
+- DECLARE-blokken voor gedeelde blokken in CPU0 (IDENT[size]) en frame-lokale scalaire variabelen (IDENT(init)).
+- Control flow en I/O: IF/ELSE, REPEAT TIMES, REPEAT UNTIL, MATCH (waarde, vergelijking en DEFAULT), POKE, PRTC, PLOT en CPU0-only KEY.
+- Enkelvoudige vergelijkingscondities (==, >, <) zonder booleaanse AND/OR.
+
+Multicore, geheugen & emissie
+- Runtime slot-binding per CPU0/CONTEXT via LOCK/UNLOCK-scan met X als bewaakte slot-basis (GUARD X) en nette vrijgave bij HALT of AUTOCLOSE.
+- Spawning van CONTEXT-workers met VAL: en BLOCK:-argumenten via Z (TRANSFER_REG) en retry-lus op RCONTEXT/CONTEXT/SUCCES.
+- Alias-resolutie voor gedeelde blokken (param_aliases) met gedeelde lock-adressen voor ATOMIC-blokken.
+- Barrières via SYNC/ALLSYNC en tag-gebaseerde berichtgeving via WRITE/READ (MSG_*, maximaal 4 payload-items).
+- Emitter-invariante checks (verify_asm_invariants) op X-mutaties, lock-balans en payload-limiet.
+
+Toolchain & voorbeelden
+- parser.py, transformer.py, validate.py, layout.py, emit.py en compiler.py.
+- tools/bundle_context.py voor het bundelen van context (met git-diff-optie).
+- Voorbeeld- en testscripts: Example_v1_qref.zsp, account_test.zsp en parse_test.zsp.
+
+Bekende beperkingen (t.o.v. latere versies)
+- Geen fixed-point ondersteuning (SCALE, TO_FP, FROM_FP, MUL, DIV ontbreken nog in v1).
+- Tijdelijke frame-slots worden in emit.py nog niet hergebruikt via een EmitHost-protocol.
