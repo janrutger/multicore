@@ -24,99 +24,6 @@ Root: `/home/janrutger/git/Multicore/SternZ32A`
 - `tools/bundel_script.py`
 - `ucore.py`
 
-## Recente wijzigingen
-### git status --short
-```text
-M SternZ32A/CIUbusV2r1.py
- M SternZ32A/ExecuterZ32AV2r2.py
- M SternZ32A/IOcontroller.py
- M SternZ32A/SternZ32A.py
- M SternZ32A/memoryMMU.py
-?? SternZ32A/InmosZ32NT.py
-?? SternZ32A/frontpanelZ32NT.py
-?? SternZ32A/graphDisplayNT.py
-?? SternZ32A/sternZ32_bundele.md
-?? SternZ32A/tekstdisplayNT.py
-?? SternZ32A/tools/
-```
-
-### git diff HEAD --stat
-```text
-SternZ32A/CIUbusV2r1.py       | 2 +-
- SternZ32A/ExecuterZ32AV2r2.py | 2 +-
- SternZ32A/IOcontroller.py     | 4 ++--
- SternZ32A/SternZ32A.py        | 4 ++--
- SternZ32A/memoryMMU.py        | 5 ++++-
- 5 files changed, 10 insertions(+), 7 deletions(-)
-```
-
-### git diff HEAD
-```diff
-diff --git a/SternZ32A/CIUbusV2r1.py b/SternZ32A/CIUbusV2r1.py
-index 43cba0f..c75e53c 100644
---- a/SternZ32A/CIUbusV2r1.py
-+++ b/SternZ32A/CIUbusV2r1.py
-@@ -79,5 +79,5 @@ class CIU:
-     """
- 
--    HIGH_WATERMARK = 12  # Minimaal aantal vrije cores vereist op worker voor ACK
-+    HIGH_WATERMARK = 15  # Minimaal aantal vrije cores vereist op worker voor ACK
-                          # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
-     MAILBOX_DEPTH = 512  # Hardware capaciteit FIFO
-diff --git a/SternZ32A/ExecuterZ32AV2r2.py b/SternZ32A/ExecuterZ32AV2r2.py
-index f2c66e5..91d6c91 100644
---- a/SternZ32A/ExecuterZ32AV2r2.py
-+++ b/SternZ32A/ExecuterZ32AV2r2.py
-@@ -390,5 +390,5 @@ def _h_context(master_cpu, target, reg1, arg2):
- 
-     # Check high-watermark
--    if len(master_cpu.free_cores) < 12:     # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
-+    if len(master_cpu.free_cores) < 15:     # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
-         target.status = 0
-         target.fsm_state = 'FETCH'
-diff --git a/SternZ32A/IOcontroller.py b/SternZ32A/IOcontroller.py
-index 5b2f1da..610af34 100644
---- a/SternZ32A/IOcontroller.py
-+++ b/SternZ32A/IOcontroller.py
-@@ -2,6 +2,6 @@ import tkinter as tk
- import sys
- 
--from tekstdisplay  import textDisplay 
--from graphDisplay  import GraphicalDisplay
-+from tekstdisplayNT  import textDisplay 
-+from graphDisplayNT  import GraphicalDisplay
- 
- class IOController:
-diff --git a/SternZ32A/SternZ32A.py b/SternZ32A/SternZ32A.py
-index 86bcab4..84dcefc 100644
---- a/SternZ32A/SternZ32A.py
-+++ b/SternZ32A/SternZ32A.py
-@@ -8,6 +8,6 @@ import tkinter as tk
- import random
- from assemblerV2 import assemble
--from frontpanelZ32G import FrontPanel
--from InmosZ32A import CPU
-+from frontpanelZ32NT import FrontPanel
-+from InmosZ32NT import CPU
- from IOcontroller import IOController
- from postmortem_debugger import PostMortemDebugger
-diff --git a/SternZ32A/memoryMMU.py b/SternZ32A/memoryMMU.py
-index 18c9404..888c4b2 100644
---- a/SternZ32A/memoryMMU.py
-+++ b/SternZ32A/memoryMMU.py
-@@ -128,5 +128,8 @@ class MMU:
-                 # Een ANDERE CPU was in deze klokcyclus al eerder met schrijven naar dit blok!
-                 self.stats["stalls"] += 1
--                # print(f"Adres {adres} is locked, stalling to next tick")
-+                # print(
-+                #     f"[MMU STALL] cpu={cpu_id} owner={owner} "
-+                #     f"adres={adres} offset={offset} block={block_id}"
-+                # )
-                 return "STALL"
- 
-
-```
-
 ## `CIUbusV2r1.py`
 ```py
 from ExecuterZ32AV2r2 import HardwareContext
@@ -4049,7 +3956,9 @@ Root: `/home/janrutger/git/Multicore/SternZ32A`
 ## Recente wijzigingen
 ### git status --short
 ```text
-M SternZ32A/IOcontroller.py
+M SternZ32A/CIUbusV2r1.py
+ M SternZ32A/ExecuterZ32AV2r2.py
+ M SternZ32A/IOcontroller.py
  M SternZ32A/SternZ32A.py
  M SternZ32A/memoryMMU.py
 ?? SternZ32A/InmosZ32NT.py
@@ -4062,14 +3971,38 @@ M SternZ32A/IOcontroller.py
 
 ### git diff HEAD --stat
 ```text
-SternZ32A/IOcontroller.py | 4 ++--
- SternZ32A/SternZ32A.py    | 4 ++--
- SternZ32A/memoryMMU.py    | 5 ++++-
- 3 files changed, 8 insertions(+), 5 deletions(-)
+SternZ32A/CIUbusV2r1.py       | 2 +-
+ SternZ32A/ExecuterZ32AV2r2.py | 2 +-
+ SternZ32A/IOcontroller.py     | 4 ++--
+ SternZ32A/SternZ32A.py        | 4 ++--
+ SternZ32A/memoryMMU.py        | 5 ++++-
+ 5 files changed, 10 insertions(+), 7 deletions(-)
 ```
 
 ### git diff HEAD
 ```diff
+diff --git a/SternZ32A/CIUbusV2r1.py b/SternZ32A/CIUbusV2r1.py
+index 43cba0f..c75e53c 100644
+--- a/SternZ32A/CIUbusV2r1.py
++++ b/SternZ32A/CIUbusV2r1.py
+@@ -79,5 +79,5 @@ class CIU:
+     """
+ 
+-    HIGH_WATERMARK = 12  # Minimaal aantal vrije cores vereist op worker voor ACK
++    HIGH_WATERMARK = 15  # Minimaal aantal vrije cores vereist op worker voor ACK
+                          # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
+     MAILBOX_DEPTH = 512  # Hardware capaciteit FIFO
+diff --git a/SternZ32A/ExecuterZ32AV2r2.py b/SternZ32A/ExecuterZ32AV2r2.py
+index f2c66e5..91d6c91 100644
+--- a/SternZ32A/ExecuterZ32AV2r2.py
++++ b/SternZ32A/ExecuterZ32AV2r2.py
+@@ -390,5 +390,5 @@ def _h_context(master_cpu, target, reg1, arg2):
+ 
+     # Check high-watermark
+-    if len(master_cpu.free_cores) < 12:     # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
++    if len(master_cpu.free_cores) < 15:     # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
+         target.status = 0
+         target.fsm_state = 'FETCH'
 diff --git a/SternZ32A/IOcontroller.py b/SternZ32A/IOcontroller.py
 index 5b2f1da..610af34 100644
 --- a/SternZ32A/IOcontroller.py
@@ -4195,7 +4128,7 @@ class CIU:
     en voorzien van de hardwarematige 512-slot FIFO Mailbox Controller.
     """
 
-    HIGH_WATERMARK = 12  # Minimaal aantal vrije cores vereist op worker voor ACK
+    HIGH_WATERMARK = 15  # Minimaal aantal vrije cores vereist op worker voor ACK
                          # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
     MAILBOX_DEPTH = 512  # Hardware capaciteit FIFO
 
@@ -4923,7 +4856,7 @@ def _h_context(master_cpu, target, reg1, arg2):
         return
 
     # Check high-watermark
-    if len(master_cpu.free_cores) < 12:     # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
+    if len(master_cpu.free_cores) < 15:     # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
         target.status = 0
         target.fsm_state = 'FETCH'
         return
@@ -5927,7 +5860,7 @@ class CPU:
         self.registers = {i: None for i in range(10)}      
 
         # --- DYNAMISCH CORE BEHEER ---
-        self._queued_mask = (1 << 32) - 1
+        # self._queued_mask = (1 << 32) - 1
         self.free_cores = _CoreQueue(self, range(32))
         self._queued_mask = (1 << 32) - 1   # Bitmask van core_id's die in free_cores zitten
         self._claimed_cores = set()         # Herbruikbare mark-set (voorkomt per-tick allocatie)
@@ -7256,52 +7189,7 @@ encrypt_program = """
     LDI C 72            ; 'H'
     STX C 520
     INC I 
-    LDI C 101           ; 'e'
-    STX C 520
-    INC I 
-    LDI C 108           ; 'l'
-    STX C 520
-    INC I 
-    LDI C 108           ; 'l'
-    STX C 520
-    INC I 
-    LDI C 111           ; 'o'
-    STX C 520
-    INC I 
-    LDI C 32            ; ' ' (Spatie) 32
-    STX C 520
-    INC I 
-    LDI C 119           ; 'w'
-    STX C 520
-    INC I 
-    LDI C 111           ; 'o'
-    STX C 520
-    INC I 
-    LDI C 114           ; 'r'
-    STX C 520
-    INC I 
-    LDI C 108           ; 'l'
-    STX C 520
-    INC I 
-    LDI C 100           ; 'd'
-    STX C 520
-    INC I 
-    
-    LDI C 0             ; Null-terminator (Einde van het bericht)
-    STX C 520
-
-    
-
-    ; ==========================================================
-    ;  DE LUS: BEREKEN PIN-CODE SIGNATURE VANAF ADRES 520 TILL 0
-    ; ==========================================================
-        LDI I 0             ; Reset index register naar begin van de string (0)
-        LDI A 0             ; Register A wordt onze PIN-code accumulator
-        LDI Z 0             ; Register Z houden we op 0 voor de terminator-check
-
-    PIN_LOOP:
-        LDX C 520           ; Laad het karakter op (520 + I) in register C
-        TSTE Z C            ; Is het geladen kar
+    LDI C 101           ; '
 ```
 
 ## `sternz32_hardware_guide.md`

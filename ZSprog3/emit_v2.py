@@ -689,12 +689,25 @@ class ZSprog3EmitterV2(EmitHost):
                 self._emit_stmt(inner)
             self.emit(f"UNLOCK {lock_addr}")
 
+        # elif isinstance(stmt, SyncStmt):
+        #     sync_lbl = self.fresh_label("sync")
+        #     for inner in stmt.body:
+        #         self._emit_stmt(inner)
+        #     self._label(sync_lbl)
+        #     self.emit(f"ALLSYNC {sync_lbl}")
         elif isinstance(stmt, SyncStmt):
-            sync_lbl = self.fresh_label("sync")
-            for inner in stmt.body:
-                self._emit_stmt(inner)
-            self._label(sync_lbl)
-            self.emit(f"ALLSYNC {sync_lbl}")
+            if not stmt.body:
+                sync_lbl = self.fresh_label("sync")
+                self._label(sync_lbl)
+                self.emit(f"ALLSYNC {sync_lbl}")
+            else:
+                poll_lbl = self.fresh_label("sync_poll")
+                self._label(poll_lbl)
+                for inner in stmt.body:
+                    self._emit_stmt(inner)
+                self.emit(f"ALLSYNC {poll_lbl}")
+                for inner in stmt.body:
+                    self._emit_stmt(inner)
 
         elif isinstance(stmt, IfStmt):
             else_lbl = self.fresh_label("else")

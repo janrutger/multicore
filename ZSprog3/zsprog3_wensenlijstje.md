@@ -6,13 +6,12 @@ Dit document verzamelt toekomstige uitbreidingen voor **ZSprog3** (na **v3.0.0**
 
 ## 1. `SYNC { codeblock }` — Polling + gegarandeerde drain
 
-* **Status:** Open (eerste vastgelegde wens)
-* **Semantiek:**
-  * `SYNC` zonder blok blijft ongewijzigd.
-  * `SYNC { codeblock }` voert `codeblock` uit in **iedere ronde** zolang `SYNC` nog niet klaar is (interleaved werk / polling), en draait gegarandeerd **minimaal 1×** als afsluitende drain zodra `SYNC` wel klaar is.
+* **Status:** Afgerond in v3.0.1 (eerste vastgelegde wens vervuld)
+* **Implementatie:**
+  * Klassieke `SYNC` zonder blok blijft ongewijzigd (`sync_lbl` + `ALLSYNC sync_lbl`).
+  * `SYNC { codeblock }` in `ZSprog3EmitterV2` (`emit_v2.py`) plaatst `sync_poll`, voert `codeblock` uit, geeft `ALLSYNC <poll_lbl>` uit en voert `codeblock` nogmaals als afsluitende drain-doorgang uit.
+  * Geverifieerd met `scripts/mandelbrotSYNC.zsp` en de sprong-/luscontrole op `out_4.asm` (`scripts/parse_test.zsp`).
 * **Doel:** Voorkomt dubbele `READ`/`PLOT`-lussen zoals in `scripts/mandelbrotTRY.zsp` (aparte wachtlus + losse drainlus).
-* **Laag:** `emit_v2.py` + `SternZ32A` (eventueel `grammar.lark`/`validate.py`/`layout.py` indien een onderscheid met klassieke `SYNC` nodig is).
-* **Open hardware-vraag:** Ondersteunt `ALLSYNC` op SternZ32A een niet-blokkerend `SUCCES`/`FAIL`-pad (zodat de lus het blok kan uitvoeren tussen de checks door), of is er een aparte test-variant nodig?
 
 ---
 

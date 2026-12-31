@@ -1,3 +1,21 @@
+ZSprog3 v3.0.1 — Release Notes (SYNC met body & poll/drain)
+===========================================================
+
+Samenvatting
+- `SYNC { ... }` in `ZSprog3EmitterV2` (`emit_v2.py`) ondersteunt nu een niet-lege body als poll-lus vóór `ALLSYNC` (in iedere sync-lus) én een afsluitende drain-doorgang ná `ALLSYNC`, waarmee de eerste wens uit het backlog is vervuld.
+- Klassieke `SYNC` zonder body blijft ongewijzigd (`sync_lbl` + `ALLSYNC sync_lbl`).
+- Nieuw voorbeeldscript `scripts/mandelbrotSYNC.zsp` toegevoegd dat `TRY ... RETRY ... EXCEPTION` combineert met `SYNC { ... }` voor polling en drainen van `TAG_PIXEL`.
+
+Emitter & Toolchain
+- `emit_v2.py`: `SyncStmt`-emissie aangepast (`+18/-5` regels); bij een niet-lege `stmt.body` wordt een `sync_poll`-label geplaatst, `body` geëmitteerd, `ALLSYNC <poll_lbl>` uitgegeven en `body` nogmaals als drain-doorgang geëmitteerd.
+- `scripts/mandelbrotSYNC.zsp`: dynamische worker-spawn met `MAX_WORKERS` en `SPAWN_RETRY`, gevolgd door `POKE(2058, spawned)`, `SYNC { ... }` met `got_msg`-polling en `POKE(2059, pixels_seen)`.
+
+Verificatie
+- Machinecode- en sprongcontrole op `out_4.asm` (`scripts/parse_test.zsp`) bevestigde dat `ALLSYNC` en de `JMPF`-sprongen voor poll- en drain-lussen correct uitkomen en dat het script na toetsinvoer (`KEY > 96`) netjes doorloopt naar `MATCH` en `HALT`.
+- `git diff HEAD --stat`: `ZSprog3/emit_v2.py | 23 ++++++++++++++++++-----` (1 bestand gewijzigd, 18 toevoegingen, 5 verwijderingen).
+
+
+
 ZSprog3 v3.0.x — Release Notes (NT-chipset arrived)
 ===================================================
 
