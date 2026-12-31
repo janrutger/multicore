@@ -10,6 +10,7 @@ from transformer import (
     Cond,
     CondAtom,
     ContextCall,
+    TryContextCall,
     IfStmt,
     IndexAssign,
     IndexRead,
@@ -284,6 +285,32 @@ def validate_program(program: Program, *, strict: bool = True) -> list[Validatio
                                 err(bname, "Arm na DEFAULT in MATCH")
                             check_atom(arm.value_expr)
                             check_stmts(arm.body)
+                elif isinstance(st, TryContextCall):
+                    target = context_blocks.get(st.name)
+                    if target is None:
+                        err(bname, f"Onbekende CONTEXT '{st.name}'")
+                    else:
+                        expected_params = len(target.params)
+                        if expected_params != 1:
+                            err(bname, f"CONTEXT '{st.name}' verwacht {expected_params} param(s)")
+                    if st.arg.tag == "BLOCK":
+                        if st.arg.name not in blocks_decl:
+                            err(bname, f"BLOCK:{st.arg.name} is geen gedeclareerd blok")
+                    elif st.arg.tag == "VAL":
+                        check_ident_ref(st.arg.name, allow_block=False)
+                    else:
+                        err(bname, f"Onbekende CTX_TAG '{st.arg.tag}'")
+
+                    if st.retry_count is not None:
+                        if isinstance(st.retry_count, bool) or not isinstance(st.retry_count, int):
+                            err(bname, f"RETRY moet een geheel getal of CONST zijn (kreeg {st.retry_count!r})")
+                        elif st.retry_count < 1:
+                            err(bname, f"RETRY moet >= 1 zijn (kreeg {st.retry_count})")
+
+                    if st.retry_count is None and not st.exception_body:
+                        err(bname, "TRY zonder RETRY en zonder EXCEPTION heeft geen fallback-gedrag")
+
+                    check_stmts(st.exception_body)
                 elif isinstance(st, ContextCall):
                     target = context_blocks.get(st.name)
                     if target is None:

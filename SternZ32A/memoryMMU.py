@@ -127,7 +127,10 @@ class MMU:
             else:
                 # Een ANDERE CPU was in deze klokcyclus al eerder met schrijven naar dit blok!
                 self.stats["stalls"] += 1
-                # print(f"Adres {adres} is locked, stalling to next tick")
+                # print(
+                #     f"[MMU STALL] cpu={cpu_id} owner={owner} "
+                #     f"adres={adres} offset={offset} block={block_id}"
+                # )
                 return "STALL"
 
         # 3. Private memory schrijven

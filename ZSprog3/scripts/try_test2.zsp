@@ -1,0 +1,39 @@
+MAP {
+    POOL 128
+    CONST MAX_SPAWN_TRIES = 64
+    CONST TAG_DONE = 210
+    MEMORY { PROGRAM 2048 SHARED 1024 PRIVATE 512 }
+}
+
+CPU0 {
+    DECLARE {
+        arena[4]
+        fallback_used(0)
+        done(0)
+        tmp(0)
+    }
+
+    arena[0] = 10
+
+    TRY worker(BLOCK:arena) RETRY MAX_SPAWN_TRIES EXCEPTION {
+        fallback_used = 1
+        ATOMIC arena {
+            arena[0] = arena[0] + 1
+        }
+        done = 1
+    }
+
+    REPEAT UNTIL (done == 1) {
+        READ(TAG_DONE) { done = 1 }
+    }
+
+    tmp = arena[0]
+    POKE(2058, tmp)
+    POKE(2059, fallback_used)
+}
+
+CONTEXT worker(buf) {
+    DECLARE { v(0) }
+    ATOMIC buf { v = buf[0] + 1  buf[0] = v }
+    WRITE(TAG_DONE)
+}

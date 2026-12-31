@@ -1,0 +1,34 @@
+MAP {
+    POOL 128
+    CONST TAG_DONE = 210
+    MEMORY { PROGRAM 2048 SHARED 1024 PRIVATE 512 }
+}
+
+CPU0 {
+    DECLARE {
+        arena[4]
+        started(0)
+        skipped(0)
+        done(0)
+    }
+
+    TRY worker(BLOCK:arena) EXCEPTION {
+        skipped = skipped + 1
+    }
+
+    IF (skipped == 0) {
+        started = 1
+        REPEAT UNTIL (done == 1) {
+            READ(TAG_DONE) { done = 1 }
+        }
+    }
+
+    POKE(2058, started)
+    POKE(2059, skipped)
+}
+
+CONTEXT worker(buf) {
+    DECLARE { v(0) }
+    ATOMIC buf { v = buf[0] + 1  buf[0] = v }
+    WRITE(TAG_DONE)
+}

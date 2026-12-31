@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from lark import Token, Transformer
 
 
@@ -227,6 +227,13 @@ class MsgRead:
     targets: list[object]
     body: list[object]
 
+@dataclass
+class TryContextCall:
+    name: str
+    arg: ContextArg
+    retry_count: object | None = None
+    exception_body: list[object] = field(default_factory=list)
+
 
 _STMT_TYPES = (
     Poke,
@@ -239,6 +246,7 @@ _STMT_TYPES = (
     RepeatUntil,
     MatchStmt,
     ContextCall,
+    TryContextCall,
     Assign,
     IndexAssign,
     MsgWrite,
@@ -451,6 +459,28 @@ class SternV3Transformer(Transformer):
     def context_call(self, items):
         return ContextCall(name=str(items[0]), arg=items[1])
 
+    def retry_count(self, items):
+        return items[0]
+
+    def try_context_call(self, items):
+        name = str(items[0])
+        arg = items[1]
+        retry_count = None
+        exception_body: list[object] = []
+
+        for item in items[2:]:
+            if isinstance(item, list):
+                exception_body = item
+            else:
+                retry_count = item
+
+        return TryContextCall(
+            name=name,
+            arg=arg,
+            retry_count=retry_count,
+            exception_body=exception_body,
+        )
+
     def var_lval(self, items):
         return ("var", str(items[0]))
 
@@ -583,6 +613,7 @@ def resolve_constants(program: Program) -> Program:
             return MulFpExpr(subst_expr(node.left), subst_expr(node.right))
         if isinstance(node, DivFpExpr):
             return DivFpExpr(subst_expr(node.left), subst_expr(node.right))
+            
         return node
 
     def subst_stmt(stmt: object) -> object:
@@ -592,6 +623,18 @@ def resolve_constants(program: Program) -> Program:
             return IndexAssign(stmt.target, subst_expr(stmt.index), subst_expr(stmt.value))
         if isinstance(stmt, Poke):
             return Poke(subst_expr(stmt.address), subst_expr(stmt.value))
+        if isinstance(stmt, TryContextCall):
+            retry = stmt.retry_count
+            if isinstance(retry, ConstRef):
+                retry = _eval_const_expr(retry, env, set())
+            elif isinstance(retry, str) and retry in env:
+                retry = env[retry]
+            return TryContextCall(
+                name=stmt.name,
+                arg=stmt.arg,
+                retry_count=retry,
+                exception_body=[subst_stmt(s) for s in stmt.exception_body],
+            )
         if isinstance(stmt, PrtcStmt):
             return PrtcStmt(subst_expr(stmt.char_expr))
         if isinstance(stmt, PlotStmt):

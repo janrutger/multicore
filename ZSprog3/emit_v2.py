@@ -14,6 +14,7 @@ from transformer import (
     Cond,
     CondAtom,
     ContextCall,
+    TryContextCall,
     IfStmt,
     IndexAssign,
     IndexRead,
@@ -618,6 +619,65 @@ class ZSprog3EmitterV2(EmitHost):
             self.emit(f"SUCCES {done_lbl}")
             self.emit(f"JMP {retry_lbl}")
             self._label(done_lbl)
+
+        elif isinstance(stmt, TryContextCall):
+            if stmt.name not in self._contexts:
+                self.errors.append(f"Onbekende CONTEXT '{stmt.name}'")
+                return
+            if stmt.arg.tag == "BLOCK":
+                addr = self._shared_block_addr(stmt.arg.name)
+                if addr is None:
+                    return
+                self.emit(f"LDI {TRANSFER_REG}, {addr}", f"BLOCK:{stmt.arg.name}")
+            else:
+                if stmt.arg.name not in bl.offsets:
+                    self.errors.append(f"Onbekende VAL-bron '{stmt.arg.name}'")
+                    return
+                self.frame_load(
+                    FRAME_BODY_OFFSET + bl.offsets[stmt.arg.name],
+                    TRANSFER_REG,
+                    f"VAL:{stmt.arg.name}",
+                )
+
+            retry_lbl = self.fresh_label(f"try_spawn_{stmt.name}")
+            done_lbl = self.fresh_label(f"try_spawned_{stmt.name}")
+            fail_lbl = self.fresh_label(f"try_fail_{stmt.name}")
+            end_lbl = self.fresh_label(f"try_end_{stmt.name}")
+            ctx_lbl = f"_ctx_{stmt.name}"
+
+            tries_slot: int | None = None
+            if stmt.retry_count is not None:
+                tries_slot = self.alloc_tmp_slot()
+                self.emit(f"LDI B, {stmt.retry_count}", "try retry_count")
+                self.frame_store(tries_slot, "B", "try retry_count")
+
+            try:
+                self._label(retry_lbl)
+                self.emit(f"RCONTEXT {TRANSFER_REG}, {ctx_lbl}")
+                self.emit(f"SUCCES {done_lbl}")
+                self.emit(f"CONTEXT {TRANSFER_REG}, {ctx_lbl}")
+                self.emit(f"SUCCES {done_lbl}")
+
+                if tries_slot is not None:
+                    self.frame_load(tries_slot, "B", "try dec")
+                    self.emit("DEC B")
+                    self.frame_store(tries_slot, "B", "try next")
+                    self.emit("TSTZ B")
+                    self.emit(f"JMPF {retry_lbl}")
+
+                self.emit(f"JMP {fail_lbl}")
+
+                self._label(done_lbl)
+                self.emit(f"JMP {end_lbl}")
+
+                self._label(fail_lbl)
+                for inner in stmt.exception_body:
+                    self._emit_stmt(inner)
+
+                self._label(end_lbl)
+            finally:
+                if tries_slot is not None:
+                    self.release_tmp_slot(tries_slot)
 
         elif isinstance(stmt, AtomicBlock):
             lock_addr = self._alloc_atomic_lock(stmt.target)

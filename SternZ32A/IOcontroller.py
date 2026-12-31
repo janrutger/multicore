@@ -1,8 +1,8 @@
 import tkinter as tk
 import sys
 
-from tekstdisplay  import textDisplay 
-from graphDisplay  import GraphicalDisplay
+from tekstdisplayNT  import textDisplay 
+from graphDisplayNT  import GraphicalDisplay
 
 class IOController:
     def __init__(self, master_root, tekst=False, kbd=False, xyplot=False):

@@ -11,6 +11,7 @@ from transformer import (
     ConstDecl,
     ConstRef,
     ContextCall,
+    TryContextCall,
     IfStmt,
     MatchCondArm,
     MatchDefaultArm,
@@ -136,10 +137,16 @@ def extract_constants(program: Program) -> dict[str, int]:
     return env
 
 
-def _collect_bindings(caller: str, stmts: list[object], out: list[ContextCall]) -> None:
+def _collect_bindings(
+    caller: str,
+    stmts: list[object],
+    out: list[ContextCall | TryContextCall],
+) -> None:
     for st in stmts:
-        if isinstance(st, ContextCall):
+        if isinstance(st, (ContextCall, TryContextCall)):
             out.append(st)
+            if isinstance(st, TryContextCall):
+                _collect_bindings(caller, st.exception_body, out)
         elif isinstance(st, MsgRead):
             _collect_bindings(caller, st.body, out)
         elif isinstance(st, SyncStmt):
@@ -194,7 +201,7 @@ def compute_layout(
 
     shared_blocks: dict[str, SharedBlock] = {}
     block_layouts: dict[str, BlockLayout] = {}
-    calls_by_block: list[tuple[str, list[ContextCall]]] = []
+    calls_by_block: list[tuple[str, list[ContextCall | TryContextCall]]] = []
 
     shared_cursor = 0
     pool_counter = 0
@@ -253,7 +260,7 @@ def compute_layout(
             )
         block_layouts[bname] = bl
 
-        calls: list[ContextCall] = []
+        calls: list[ContextCall | TryContextCall] = []
         _collect_bindings(bname, block.stmts, calls)
         calls_by_block.append((bname, calls))
 

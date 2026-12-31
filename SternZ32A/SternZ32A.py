@@ -7,8 +7,8 @@ import time
 import tkinter as tk
 import random
 from assemblerV2 import assemble
-from frontpanelZ32G import FrontPanel
-from InmosZ32A import CPU
+from frontpanelZ32NT import FrontPanel
+from InmosZ32NT import CPU
 from IOcontroller import IOController
 from postmortem_debugger import PostMortemDebugger
 

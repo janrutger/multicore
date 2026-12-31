@@ -1,3 +1,77 @@
+ZSprog3 v3.0.x — Release Notes (NT-chipset arrived)
+===================================================
+
+Samenvatting
++- Nieuwe NT-chipset in gebruik genomen voor simulatie en profiling op SternZ32A (InmosZ32NT.py met _CoreQueue bitmask-tracking en herbruikbare GC-set, frontpanelZ32NT.py, graphDisplayNT.py en tekstdisplayNT.py).
+- Praktische sweet spot voor host-doorlooptijd ligt meestal rond 8 ± 4 CPU's; 32 CPU's (tot 95/95 actieve workers) blijft vooral waardevol als stresstest en visueel spektakel.
+
+Verificatie op SternZ32A (NT-chipset (excl InmosZ32NT chip), Mandelbrot)
+| CPU's | Ticks      | Wall-clock | Snelheid  | GC    | Panel | Python/TK | Lock stalls | Workers | Einddump (2048/2049/2058/2059) |
+|-------|------------|------------|-----------|-------|-------|-----------|-------------|---------|--------------------------------|
+| 3     | 34.325.029 | 1.578,36 s | 21,75 kHz | 30,1% | 13,0% | 35,3%     | 0 (0,00%)   | 8/8     | 200 / 1 / 8 / 8                |
+| 4     | 26.029.115 | 1.461,39 s | 17,81 kHz | 30,5% | 11,4% | 37,1%     | 1 (0,00%)   | 11/11   | 200 / 1 / 11 / 11              |
+| 5     | 19.667.345 | 1.396,16 s | 14,09 kHz | 28,6% | 8,9%  | 40,6%     | 1 (0,00%)   | 13/13   | 200 / 1 / 13 / 13              |
+| 8     | 13.169.127 | 1.144,43 s | 11,51 kHz | 33,4% | 7,5%  | 37,2%     | 1 (0,00%)   | 21/21   | 200 / 1 / 21 / 21              |
+| 10    | 12.558.585 | 1.376,46 s | 9,12 kHz  | 40,2% | 7,7%  | 29,7%     | 1 (0,00%)   | 29/29   | 200 / 1 / 29 / 29              |
+| 32    | 8.642.378  | 2.239,40 s | 3,86 kHz  | 49,2% | 5,5%  | 23,5%     | 17 (0,00%)  | 95/95   | 200 / 1 / 95 / 95              |
+
+Referentie (zelfde tick-aantal in v3.0.0)
+- 8 CPU's: 13.169.127 ticks in 1.971,48 s (6,68 kHz; -827,05 s met NT).
+- 32 CPU's: 8.642.378 ticks in 2.659,12 s (3,25 kHz; -419,72 s met NT).
+
+Terugdraaien (Rollback naar vorige chipset)
+- Vervang in SternZ32A.py de imports van de NT-modules weer door de reguliere varianten (zonder NT-achtervoegsel):
+  - InmosZ32NT      -> InmosZ32A
+  - frontpanelZ32NT -> frontpanelZ32G
+  - graphDisplayNT  -> graphDisplay
+  - tekstdisplayNT  -> tekstdisplay
+
+
+ZSprog3 v3.0.0 — Release Notes (TRY-constructie & dynamisch schalen)
+====================================================================
+
+Samenvatting
+- Nieuwe TRY-constructie voor gecontroleerd starten van CONTEXT-workers met optionele RETRY <n> en EXCEPTION { ... } fallback-blok.
+- Volledige pijplijnondersteuning in grammar.lark, transformer.py (TryContextCall + constante-resolutie), validate.py, layout.py (inclusief binding-collectie in exception_body) en emit_v2.py (RCONTEXT/CONTEXT/SUCCES-lus met tijdelijk frame-slot voor retry_count).
+- Syntaxfouten vanuit Lark (LarkError) worden in compiler.py nu met regel- en kolominfo teruggegeven.
+- Nieuwe dynamische Mandelbrot-workload (scripts/mandelbrotTRY.zsp) die op basis van beschikbare netwerkcapaciteit zoveel mogelijk workers opstart, het aantal telt en wacht op exact spawned voltooiingen in plaats van een vaste EXPECTED_DONE.
+
+Taal, Compiler & Emitter
+- Grammatica & AST: try_context_call, retry_count en TryContextCall.
+- Validatie & layout: controle op 1 CONTEXT-parameter, geldige BLOCK:/VAL:-argumenten, RETRY >= 1, verplichte fallback (RETRY of EXCEPTION) en frame-slot-hergebruik via alloc_tmp_slot/release_tmp_slot.
+- Emitter v2: hergebruikt de bestaande RCONTEXT/CONTEXT/SUCCES-primitieven zonder extra bus-locks op het spawn-pad.
+
+Tests & Verificatie
+- Happy path & fallback: try_test1.zsp en try_test2.zsp geverifieerd; faal-/congestietests met 64 slow_worker-contexts bevestigden dat EXCEPTION betrouwbaar aanslaat bij volle slots (o.a. 2059 == 1 en behoud van ATOMIC-increments) en weer omslaat naar 0 zodra er voldoende capaciteit is.
+- Bus-stalls onder congestie: een piek aan stalls op lock-adres 3070 (MMU block 15) bij 32 CPU's bleek lock-contentie op het spinlock zelf en liet de geheugenstaat intact.
+- Mandelbrot dynamisch (mandelbrot_dyn.zsp, --emitter v2):
+  - 8 CPU's: 21/21 workers, 13.169.127 ticks (-10,0% t.o.v. v2.0.3 vast), 1.971,48 s (6,68 kHz), 1 lock stall (0,00%), einddump 2048=200, 2049=1, 2058=21, 2059=21.
+  - 32 CPU's: 95/95 workers (tegen MAX_WORKERS=96), 8.642.378 ticks (-34,4% t.o.v. 8 CPU's dyn), 2.659,12 s (3,25 kHz), 17 lock stalls (0,00%), einddump 2048=200, 2049=1, 2058=95, 2059=95.
+
+Bekende aandachtspunten
+- Nog geen aparte v3-emitter; TRY draait via --emitter v2 (emit.py blijft legacy v1).
+- De debug-print in memoryMMU.py voor MMU STALL hoort uit te staan bij normale runs.
+- Wall-clock tijd blijft gedomineerd door Python/TK-runtime, GC (Wezen-check) en panel-updates, zeker op 32 CPU's.
+
+
+
+ZSprog3 v2.0.x — Overkoepelende Release Notes (afsluiting 2.x-lijn)
+====================================================================
+
+Samenvatting
+- Nieuwe codegenerator op basis van EmitHost (emit_host.py) en ZSprog3EmitterV2 (emit_v2.py), met behoud van emit.py als legacy v1-emitter (inclusief FP-blokkade in compiler.py).
+- Fixed-point ondersteuning via SCALE, TO_FP, FROM_FP, MUL en DIV in taal, AST, validatie, layout en std_fp.py (met host.label()-protocol en FakeEmitHost voor unit-tests).
+- Frame- en registerhygiëne aangescherpt: hergebruik van tijdelijke frame-slots (alloc_tmp_slot / release_tmp_slot), I-tracking (_i_tracks_slot_base inclusief expliciete invalidering bij dst == INDEX_REG), Y-lock guard tijdens MSG_WRITE/MSG_READ en immediate rhs-optimalisatie voor BinOp.
+
+Resultaat op SternZ32A (mandelbrot.zsp, --emitter v2)
+- Binary verkleind van 623 naar 585 woorden (-6,1% t.o.v. v2.0.2-lijn na optimalisaties).
+- 8-CPU Mandelbrot-run afgerond op 14.636.895 ticks (-4,8% t.o.v. v2.0.2) met 7 lock stalls (0,00%) en bevestigde eindstatus in geheugendump.
+
+Status van eerdere aandachtspunten (bijgewerkt t.o.v. losse notes)
+- Opgelost: uitgecommentarieerd oud BinOp-blok in emit_v2.py is verwijderd; frame_load() invalideert _i_tracks_slot_base; std_fp.py gebruikt host.label() zonder losse fallback.
+- Bewust open / hobby-backlog: geen CLI-schakelaar voor afrondingsmodus in emit_v2.py (blijft nearest), ongebruikte CONTEXT-parameters worden niet in het frame opgeslagen, en host/TK/GC-overhead blijft de wall-clock tijd bepalen.
+
+
 ZSprog3 v2.0.3 — Release Notes
 ==============================
 

@@ -1,0 +1,68 @@
+MAP {
+    POOL 128
+    CONST MAX_SPAWN_TRIES = 1
+    CONST TAG_DONE = 210
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        arena[4]
+        flood_arena[4]
+        fallback_used(0)
+        done(0)
+        tmp(0)
+    }
+
+    arena[0] = 10
+    flood_arena[0] = 0
+
+    # Probeer context-slots te verzadigen om een spawn-fout uit te lokken.
+    # Pas het aantal aan als je simulator meer of minder gelijktijdige contexts toelaat.
+    REPEAT TIMES 64 {
+        slow_worker(BLOCK:flood_arena)
+    }
+
+    TRY worker(BLOCK:arena) RETRY MAX_SPAWN_TRIES EXCEPTION {
+        fallback_used = 1
+        ATOMIC arena {
+            arena[0] = arena[0] + 1
+        }
+        done = 1
+    }
+
+    REPEAT UNTIL (done == 1) {
+        READ(TAG_DONE) { done = 1 }
+    }
+
+    tmp = arena[0]
+    POKE(2058, tmp)
+    POKE(2059, fallback_used)
+}
+
+CONTEXT slow_worker(buf) {
+    DECLARE {
+        i(0)
+        v(0)
+    }
+
+    REPEAT TIMES 10 {
+        ATOMIC buf {
+            v = buf[0] + 1
+            buf[0] = v
+        }
+        i = i + 1
+    }
+
+    WRITE(TAG_DONE)
+}
+
+CONTEXT worker(buf) {
+    DECLARE { v(0) }
+    ATOMIC buf { v = buf[0] + 1  buf[0] = v }
+    WRITE(TAG_DONE)
+}

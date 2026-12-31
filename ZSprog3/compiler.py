@@ -4,6 +4,8 @@ import argparse
 import sys
 from pathlib import Path
 
+from lark.exceptions import LarkError
+
 ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -226,9 +228,14 @@ def compile_source(
             already_resolved=True,
             strict=True,
         )
+    except LarkError as exc:
+        line = getattr(exc, "line", None)
+        col = getattr(exc, "column", None)
+        loc = f" (regel {line}, kolom {col})" if line is not None else ""
+        return None, None, [f"Syntaxfout{loc}: {exc}"]
     except (ProgramValidationError, ProgramLayoutError, ValueError, KeyError, ZeroDivisionError) as exc:
         return None, None, [str(exc)]
-
+    
     if emitter == "v2":
         em = emit_program_v2(
             program,

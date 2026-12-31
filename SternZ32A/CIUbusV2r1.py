@@ -78,7 +78,7 @@ class CIU:
     en voorzien van de hardwarematige 512-slot FIFO Mailbox Controller.
     """
 
-    HIGH_WATERMARK = 12  # Minimaal aantal vrije cores vereist op worker voor ACK
+    HIGH_WATERMARK = 15  # Minimaal aantal vrije cores vereist op worker voor ACK
                          # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
     MAILBOX_DEPTH = 512  # Hardware capaciteit FIFO
 

@@ -54,6 +54,10 @@ scalar_decl: IDENT "(" const_expr ")"
      | repeat_until_stmt
      | match_stmt
      | context_call
+     | try_context_call
+
+try_context_call: "TRY" IDENT "(" ctx_arg ")" ("RETRY" retry_count)? ("EXCEPTION" block_body)?
+retry_count: INT | IDENT
 
 msg_tag: INT | IDENT
 msg_atom_list: atom ("," atom)*
