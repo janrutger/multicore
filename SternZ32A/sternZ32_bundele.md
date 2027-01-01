@@ -3953,99 +3953,6 @@ Root: `/home/janrutger/git/Multicore/SternZ32A`
 - `tools/bundel_script.py`
 - `ucore.py`
 
-## Recente wijzigingen
-### git status --short
-```text
-M SternZ32A/CIUbusV2r1.py
- M SternZ32A/ExecuterZ32AV2r2.py
- M SternZ32A/IOcontroller.py
- M SternZ32A/SternZ32A.py
- M SternZ32A/memoryMMU.py
-?? SternZ32A/InmosZ32NT.py
-?? SternZ32A/frontpanelZ32NT.py
-?? SternZ32A/graphDisplayNT.py
-?? SternZ32A/sternZ32_bundele.md
-?? SternZ32A/tekstdisplayNT.py
-?? SternZ32A/tools/
-```
-
-### git diff HEAD --stat
-```text
-SternZ32A/CIUbusV2r1.py       | 2 +-
- SternZ32A/ExecuterZ32AV2r2.py | 2 +-
- SternZ32A/IOcontroller.py     | 4 ++--
- SternZ32A/SternZ32A.py        | 4 ++--
- SternZ32A/memoryMMU.py        | 5 ++++-
- 5 files changed, 10 insertions(+), 7 deletions(-)
-```
-
-### git diff HEAD
-```diff
-diff --git a/SternZ32A/CIUbusV2r1.py b/SternZ32A/CIUbusV2r1.py
-index 43cba0f..c75e53c 100644
---- a/SternZ32A/CIUbusV2r1.py
-+++ b/SternZ32A/CIUbusV2r1.py
-@@ -79,5 +79,5 @@ class CIU:
-     """
- 
--    HIGH_WATERMARK = 12  # Minimaal aantal vrije cores vereist op worker voor ACK
-+    HIGH_WATERMARK = 15  # Minimaal aantal vrije cores vereist op worker voor ACK
-                          # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
-     MAILBOX_DEPTH = 512  # Hardware capaciteit FIFO
-diff --git a/SternZ32A/ExecuterZ32AV2r2.py b/SternZ32A/ExecuterZ32AV2r2.py
-index f2c66e5..91d6c91 100644
---- a/SternZ32A/ExecuterZ32AV2r2.py
-+++ b/SternZ32A/ExecuterZ32AV2r2.py
-@@ -390,5 +390,5 @@ def _h_context(master_cpu, target, reg1, arg2):
- 
-     # Check high-watermark
--    if len(master_cpu.free_cores) < 12:     # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
-+    if len(master_cpu.free_cores) < 15:     # 15 is de veilgige waarde voor ZScripting, 12 voor ZSprog
-         target.status = 0
-         target.fsm_state = 'FETCH'
-diff --git a/SternZ32A/IOcontroller.py b/SternZ32A/IOcontroller.py
-index 5b2f1da..610af34 100644
---- a/SternZ32A/IOcontroller.py
-+++ b/SternZ32A/IOcontroller.py
-@@ -2,6 +2,6 @@ import tkinter as tk
- import sys
- 
--from tekstdisplay  import textDisplay 
--from graphDisplay  import GraphicalDisplay
-+from tekstdisplayNT  import textDisplay 
-+from graphDisplayNT  import GraphicalDisplay
- 
- class IOController:
-diff --git a/SternZ32A/SternZ32A.py b/SternZ32A/SternZ32A.py
-index 86bcab4..84dcefc 100644
---- a/SternZ32A/SternZ32A.py
-+++ b/SternZ32A/SternZ32A.py
-@@ -8,6 +8,6 @@ import tkinter as tk
- import random
- from assemblerV2 import assemble
--from frontpanelZ32G import FrontPanel
--from InmosZ32A import CPU
-+from frontpanelZ32NT import FrontPanel
-+from InmosZ32NT import CPU
- from IOcontroller import IOController
- from postmortem_debugger import PostMortemDebugger
-diff --git a/SternZ32A/memoryMMU.py b/SternZ32A/memoryMMU.py
-index 18c9404..888c4b2 100644
---- a/SternZ32A/memoryMMU.py
-+++ b/SternZ32A/memoryMMU.py
-@@ -128,5 +128,8 @@ class MMU:
-                 # Een ANDERE CPU was in deze klokcyclus al eerder met schrijven naar dit blok!
-                 self.stats["stalls"] += 1
--                # print(f"Adres {adres} is locked, stalling to next tick")
-+                # print(
-+                #     f"[MMU STALL] cpu={cpu_id} owner={owner} "
-+                #     f"adres={adres} offset={offset} block={block_id}"
-+                # )
-                 return "STALL"
- 
-
-```
-
 ## `CIUbusV2r1.py`
 ```py
 from ExecuterZ32AV2r2 import HardwareContext
@@ -7189,7 +7096,95 @@ encrypt_program = """
     LDI C 72            ; 'H'
     STX C 520
     INC I 
-    LDI C 101           ; '
+    LDI C 101           ; 'e'
+    STX C 520
+    INC I 
+    LDI C 108           ; 'l'
+    STX C 520
+    INC I 
+    LDI C 108           ; 'l'
+    STX C 520
+    INC I 
+    LDI C 111           ; 'o'
+    STX C 520
+    INC I 
+    LDI C 32            ; ' ' (Spatie) 32
+    STX C 520
+    INC I 
+    LDI C 119           ; 'w'
+    STX C 520
+    INC I 
+    LDI C 111           ; 'o'
+    STX C 520
+    INC I 
+    LDI C 114           ; 'r'
+    STX C 520
+    INC I 
+    LDI C 108           ; 'l'
+    STX C 520
+    INC I 
+    LDI C 100           ; 'd'
+    STX C 520
+    INC I 
+    
+    LDI C 0             ; Null-terminator (Einde van het bericht)
+    STX C 520
+
+    
+
+    ; ==========================================================
+    ;  DE LUS: BEREKEN PIN-CODE SIGNATURE VANAF ADRES 520 TILL 0
+    ; ==========================================================
+        LDI I 0             ; Reset index register naar begin van de string (0)
+        LDI A 0             ; Register A wordt onze PIN-code accumulator
+        LDI Z 0             ; Register Z houden we op 0 voor de terminator-check
+
+    PIN_LOOP:
+        LDX C 520           ; Laad het karakter op (520 + I) in register C
+        TSTE Z C            ; Is het geladen karakter gelijk aan 0 (Null-terminator)?
+        JMPT PIN_DONE       ; JA? Dan zijn we klaar met de string! Spring uit de lus.
+
+        ADD A C             ; NEE? Tel de ASCII-waarde van het karakter op bij A
+        INC I               ; Verhoog de index I met stapgrootte X (1)
+        JMP PIN_LOOP        ; Spring terug naar het begin van de lus
+
+    PIN_DONE:
+        STO A 513           ; Store de uiteindelijke PIN-code in 513
+
+    ; --- HASH FUNCTIE: Hash(MasterKey, PIN) ---
+        LDM M 512           ; M = Master Key
+        LDM A 513           ; A = PIN-code Checksum
+        
+        XOR M A             ; Stap 1: Meng de PIN-code direct met de Master Key
+        ROTL32 M 7          ; Stap 2: Roteer de hele boel 7 bits naar links
+        SHIFTL A 3          ; Stap 3: Geef de PIN een extra shift-offset van 3 bits
+        ADD M A             ; Stap 4: Smelt de twee gemanipuleerde waarden samen
+        
+        STO M 514           ; Sla de hash op in adres 514
+        
+    ; ==========================================================
+    ;  ENCRYPTIE: EERST DE GENERATOR 3X KICKEN MET RUIS, DAN DE LUS
+    ; ==========================================================
+        LDM K 514           ; K = Basis-hash (de start-sleutel)
+
+        LDM B 516           ; Grijp openbare ruis 1 (bijv. een random 32-bit getal)
+        ADD K B             ; Meng de ruis direct in de status van K
+        SM32_RND K 7        ; Kick 1: Roteer en mix met vaste constante 7
+
+        LDM B 517           ; Grijp openbare ruis 2
+        ADD K B             ; Meng ruis 2 in K
+        SM32_RND K 7        ; Kick 2: Roteer en mix weer
+
+        LDM B 518           ; Grijp openbare ruis 3
+        ADD K B             ; Meng ruis 3 in K
+        SM32_RND K 7        ; Kick 3: De ultieme synchronisatie-shake
+
+        LDI I 0             ; Reset index I naar 0
+        LDI Z 0             ; Nul-waarde voor terminator-check
+        ; LDI X 1             ; Stapgrootte 1
+
+    ENCRYPT_LOOP:
+        LDX C 520           ; C = Geheuge
 ```
 
 ## `sternz32_hardware_guide.md`

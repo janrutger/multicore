@@ -10,130 +10,12 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from emit import emit_program
 from emit_v2 import emit_program_v2
 from layout import ProgramLayoutError, compute_layout
 from parser import parse_source
-
+from transformer import resolve_constants
 from validate import ProgramValidationError, validate_program
-from transformer import (
-    Assign,
-    AtomicBlock,
-    BinOp,
-    Block,
-    Cond,
-    CondAtom,
-    DivFpExpr,
-    FromFpExpr,
-    IfStmt,
-    IndexAssign,
-    IndexRead,
-    MatchCondArm,
-    MatchDefaultArm,
-    MatchStmt,
-    MatchValueArm,
-    MsgRead,
-    MsgWrite,
-    MulFpExpr,
-    PlotStmt,
-    Poke,
-    Program,
-    PrtcStmt,
-    RepeatTimes,
-    RepeatUntil,
-    SyncStmt,
-    ToFpExpr,
-    UnaryOp,
-    resolve_constants,
-)
 
-_FP_EXPR_TYPES = (ToFpExpr, FromFpExpr, MulFpExpr, DivFpExpr)
-_FP_MSG = "Fixed-point (SCALE/TO_FP/FROM_FP/MUL/DIV) vereist --emitter v2"
-
-
-def _expr_has_fp(node: object) -> bool:
-    if isinstance(node, _FP_EXPR_TYPES):
-        return True
-    if isinstance(node, UnaryOp):
-        return _expr_has_fp(node.operand)
-    if isinstance(node, BinOp):
-        return _expr_has_fp(node.left) or _expr_has_fp(node.right)
-    if isinstance(node, IndexRead):
-        return _expr_has_fp(node.index)
-    if isinstance(node, CondAtom):
-        return _expr_has_fp(node.left) or _expr_has_fp(node.right)
-    if isinstance(node, Cond):
-        return any(_expr_has_fp(atom) for atom in node.atoms)
-    return False
-
-
-def _stmts_have_fp(stmts: list[object]) -> bool:
-    for st in stmts:
-        if isinstance(st, Assign):
-            if _expr_has_fp(st.value):
-                return True
-        elif isinstance(st, IndexAssign):
-            if _expr_has_fp(st.index) or _expr_has_fp(st.value):
-                return True
-        elif isinstance(st, Poke):
-            if _expr_has_fp(st.address) or _expr_has_fp(st.value):
-                return True
-        elif isinstance(st, PrtcStmt):
-            if _expr_has_fp(st.char_expr):
-                return True
-        elif isinstance(st, PlotStmt):
-            if (
-                _expr_has_fp(st.x_expr)
-                or _expr_has_fp(st.y_expr)
-                or _expr_has_fp(st.color_expr)
-            ):
-                return True
-        elif isinstance(st, MsgWrite):
-            if any(_expr_has_fp(v) for v in st.values):
-                return True
-        elif isinstance(st, MsgRead):
-            for t in st.targets:
-                if isinstance(t, tuple) and t[0] == "index" and _expr_has_fp(t[2]):
-                    return True
-            if _stmts_have_fp(st.body):
-                return True
-        elif isinstance(st, (SyncStmt, AtomicBlock, RepeatTimes)):
-            if _stmts_have_fp(st.body):
-                return True
-        elif isinstance(st, IfStmt):
-            if (
-                _expr_has_fp(st.cond)
-                or _stmts_have_fp(st.then_body)
-                or _stmts_have_fp(st.else_body)
-            ):
-                return True
-        elif isinstance(st, RepeatUntil):
-            if _expr_has_fp(st.cond) or _stmts_have_fp(st.body):
-                return True
-        elif isinstance(st, MatchStmt):
-            if _expr_has_fp(st.target_expr):
-                return True
-            for arm in st.arms:
-                if isinstance(arm, MatchDefaultArm) and _stmts_have_fp(arm.body):
-                    return True
-                if isinstance(arm, MatchCondArm) and (
-                    _expr_has_fp(arm.rhs_expr) or _stmts_have_fp(arm.body)
-                ):
-                    return True
-                if isinstance(arm, MatchValueArm) and (
-                    _expr_has_fp(arm.value_expr) or _stmts_have_fp(arm.body)
-                ):
-                    return True
-    return False
-
-
-def _find_fp_usage(program: Program) -> list[str]:
-    if program.map_config.scale is not None:
-        return [_FP_MSG]
-    for block in program.blocks:
-        if _stmts_have_fp(block.stmts):
-            return [_FP_MSG]
-    return []
 
 def _load_assembler():
     """Laadt assemblerV3.assemble() direct uit de ZSprog3-root."""
@@ -213,7 +95,7 @@ def compile_source(
     header_words: int = 0,
     slot_table_base: int | None = None,
     shared_base: int | None = None,
-    emitter: str = "v1",
+    emitter: str = "v2",
 ) -> tuple[str | None, list[int] | None, list[str]]:
     errors: list[str] = []
 
@@ -235,7 +117,7 @@ def compile_source(
         return None, None, [f"Syntaxfout{loc}: {exc}"]
     except (ProgramValidationError, ProgramLayoutError, ValueError, KeyError, ZeroDivisionError) as exc:
         return None, None, [str(exc)]
-    
+
     if emitter == "v2":
         em = emit_program_v2(
             program,
@@ -244,17 +126,11 @@ def compile_source(
             shared_base=shared_base,
         )
     elif emitter == "v1":
-        fp_errors = _find_fp_usage(program)
-        if fp_errors:
-            return None, None, fp_errors
-        em = emit_program(
-            program,
-            layout,
-            slot_table_base=slot_table_base,
-            shared_base=shared_base,
-        )
+        return None, None, [
+            "Emitter 'v1' is uitgefaseerd en wordt niet meer ondersteund; gebruik 'v2'."
+        ]
     else:
-        return None, None, [f"Onbekende emitter '{emitter}' (gebruik 'v1' of 'v2')"]
+        return None, None, [f"Onbekende emitter '{emitter}' (gebruik 'v2')"]
 
     if not em.ok:
         return None, None, em.errors
@@ -286,8 +162,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--emitter",
         choices=("v1", "v2"),
-        default="v1",
-        help="Codegenerator om te gebruiken (standaard: v1)",
+        default="v2",
+        help="Codegenerator om te gebruiken ('v1' is uitgefaseerd; standaard: v2)",
     )
     args = ap.parse_args(argv)
 

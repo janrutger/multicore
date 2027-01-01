@@ -208,8 +208,6 @@ def compute_layout(
     calls_by_block: list[tuple[str, list[ContextCall | TryContextCall]]] = []
     addr_slots: dict[tuple[str, int], str] = {}
 
-    # addr_slots_out = {f"{blk}[{idx}]": target for (blk, idx), target in addr_slots.items()}
-
     def _collect_addr_stores(stmts: list[object]) -> None:
         for st in stmts:
             if isinstance(st, IndexAssign) and isinstance(st.index, int) and isinstance(st.value, AddrExpr):

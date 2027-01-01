@@ -695,12 +695,6 @@ class ZSprog3EmitterV2(EmitHost):
             if stmt.alias not in bl.param_aliases:
                 self.errors.append(f"Onopgeloste BIND '{stmt.alias}' in {bl.block_name}")
 
-        # elif isinstance(stmt, SyncStmt):
-        #     sync_lbl = self.fresh_label("sync")
-        #     for inner in stmt.body:
-        #         self._emit_stmt(inner)
-        #     self._label(sync_lbl)
-        #     self.emit(f"ALLSYNC {sync_lbl}")
         elif isinstance(stmt, SyncStmt):
             if not stmt.body:
                 sync_lbl = self.fresh_label("sync")

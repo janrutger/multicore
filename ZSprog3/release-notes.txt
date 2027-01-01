@@ -1,3 +1,23 @@
+ZSprog3 v3.0.3 — Release Notes (v1-emitter uitgefaseerd, v2 standaard)
+====================================================================
+
+Samenvatting
+- De legacy `v1`-emitter (`emit.py`) is uitgefaseerd in de compiler-pipeline: `emit_program_v2` (`emit_v2.py`) is nu de standaard en enige ondersteunde emitter.
+- Expliciete aanroep van `--emitter v1` (of `emitter="v1"` in `compile_source()`) levert nu direct een foutmelding op in plaats van een stille fallback of gedeeltelijke FP-guard.
+- Kleine opruiming in `emit_v2.py`: het verouderde, uitgecommentarieerde `SyncStmt`-blok is verwijderd.
+
+Compiler & Emitter
+- `compiler.py`: import en FP-detectiehelpers voor `emit.py` verwijderd (`-146/+4` regels t.o.v. `HEAD`), `emitter` standaard op `"v2"`, en `v1` weigert met een expliciete melding.
+- `emit_v2.py`: oude `SyncStmt`-commentaarblok verwijderd (`-6` regels).
+
+Bekende aandachtspunten & grenzen (v3.0.3)
+- `emit.py` blijft voorlopig nog in de repository staan als referentie/archief (nog niet verplaatst naar `OLD-FILES` of verwijderd).
+- In `layout.py` loopt `_resolve_binds` nog niet door `TryContextCall.exception_body`, en de uitgecommentarieerde `# addr_slots_out`-regel staat er nog.
+
+Verificatie
+- `git diff HEAD --stat`: 2 bestanden gewijzigd (`ZSprog3/compiler.py`, `ZSprog3/emit_v2.py`), 11 insertions(+), 141 deletions(-).
+
+
 ZSprog3 v3.0.2 — Release Notes (ADDR / BIND compile-time indirectie)
 ====================================================================
 
