@@ -1,0 +1,52 @@
+MAP {
+    POOL 128
+    CONST TAG_DONE = 220
+    CONST PTR_SLOT = 0
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        arena[4]
+        ptr_buf[4]
+        done(0)
+        out_val(0)
+    }
+
+    arena[0] = 40
+    ptr_buf[PTR_SLOT] = ADDR(arena)
+
+    worker(BLOCK:ptr_buf)
+
+    REPEAT UNTIL (done == 1) {
+        READ(TAG_DONE) {
+            done = 1
+        }
+    }
+
+    ATOMIC arena {
+        out_val = arena[0]
+    }
+
+    POKE(2058, out_val)
+}
+
+CONTEXT worker(ptrs) {
+    DECLARE {
+        cur(0)
+    }
+
+    BIND target = ptrs[PTR_SLOT]
+
+    ATOMIC target {
+        cur = target[0]
+        cur = cur + 2
+        target[0] = cur
+    }
+
+    WRITE(TAG_DONE)
+}

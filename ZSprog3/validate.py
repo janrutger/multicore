@@ -33,6 +33,8 @@ from transformer import (
     FromFpExpr,
     MulFpExpr,
     ToFpExpr,
+    AddrExpr,
+    BindStmt,
 )
 
 
@@ -180,6 +182,10 @@ def validate_program(program: Program, *, strict: bool = True) -> list[Validatio
                 check_expr(node.left)
                 check_expr(node.right)
                 return
+            if isinstance(node, AddrExpr):
+                if block.kind != "CPU0" or node.target not in blocks_decl:
+                    err(bname, f"ADDR vereist een CPU0-gedeeld blok, kreeg '{node.target}'")
+                return
 
         def check_atom(node: object, *, allow_const: bool = True) -> None:
             if isinstance(node, int):
@@ -326,6 +332,18 @@ def validate_program(program: Program, *, strict: bool = True) -> list[Validatio
                         check_ident_ref(st.arg.name, allow_block=False)
                     else:
                         err(bname, f"Onbekende CTX_TAG '{st.arg.tag}'")
+                elif isinstance(st, BindStmt):
+                    if block.kind != "CONTEXT":
+                        err(bname, "BIND is alleen toegestaan in een CONTEXT-blok")
+                    if st.alias in const_names or st.alias in scalars or st.alias in blocks_decl or st.alias in params_set:
+                        err(bname, f"BIND-alias '{st.alias}' botst met bestaande declaratie of parameter")
+                    if st.source_block not in indexable_blocks:
+                        err(bname, f"BIND-bron '{st.source_block}' is geen blok")
+                    if isinstance(st.source_index, bool) or not isinstance(st.source_index, int):
+                        err(bname, f"BIND-index voor '{st.source_block}' moet een constante integer zijn")
+                    elif st.source_index < 0:
+                        err(bname, f"BIND-index voor '{st.source_block}' mag niet negatief zijn")
+                    indexable_blocks.add(st.alias)
 
         check_stmts(block.stmts)
 

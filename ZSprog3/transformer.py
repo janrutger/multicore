@@ -23,6 +23,16 @@ class MapConfig:
     consts: list[ConstDecl] | None = None
     memory: list[MemoryEntry] | None = None
 
+@dataclass
+class AddrExpr:
+    target: str
+
+
+@dataclass
+class BindStmt:
+    alias: str
+    source_block: str
+    source_index: object
 
 @dataclass
 class ToFpExpr:
@@ -251,6 +261,7 @@ _STMT_TYPES = (
     IndexAssign,
     MsgWrite,
     MsgRead,
+    BindStmt,
 )
 
 
@@ -382,6 +393,16 @@ class SternV3Transformer(Transformer):
     # --- Statements ---
     def block_body(self, items):
         return [item for item in items if isinstance(item, _STMT_TYPES)]
+
+    def addr_expr(self, items):
+        return AddrExpr(target=str(items[0]))
+
+    def bind_stmt(self, items):
+        return BindStmt(
+            alias=str(items[0]),
+            source_block=str(items[1]),
+            source_index=items[2],
+        )
 
     def msg_tag(self, items):
         val = items[0]
@@ -639,6 +660,15 @@ def resolve_constants(program: Program) -> Program:
             return PrtcStmt(subst_expr(stmt.char_expr))
         if isinstance(stmt, PlotStmt):
             return PlotStmt(subst_expr(stmt.x_expr), subst_expr(stmt.y_expr), subst_expr(stmt.color_expr))
+        if isinstance(stmt, BindStmt):
+            src_idx = stmt.source_index
+            if not isinstance(src_idx, int) or isinstance(src_idx, bool):
+                src_idx = _eval_const_expr(src_idx, env, set())
+            return BindStmt(
+                alias=stmt.alias,
+                source_block=stmt.source_block,
+                source_index=src_idx,
+            )
         if isinstance(stmt, MsgWrite):
             tag = env[stmt.tag] if isinstance(stmt.tag, str) and stmt.tag in env else stmt.tag
             return MsgWrite(tag, [subst_expr(v) for v in stmt.values])

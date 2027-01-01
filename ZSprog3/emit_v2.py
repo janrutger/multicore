@@ -37,6 +37,8 @@ from transformer import (
     FromFpExpr,
     MulFpExpr,
     ToFpExpr,
+    AddrExpr,
+    BindStmt,
 )
 
 SLOT_BASE_REG = "X"
@@ -689,6 +691,10 @@ class ZSprog3EmitterV2(EmitHost):
                 self._emit_stmt(inner)
             self.emit(f"UNLOCK {lock_addr}")
 
+        elif isinstance(stmt, BindStmt):
+            if stmt.alias not in bl.param_aliases:
+                self.errors.append(f"Onopgeloste BIND '{stmt.alias}' in {bl.block_name}")
+
         # elif isinstance(stmt, SyncStmt):
         #     sync_lbl = self.fresh_label("sync")
         #     for inner in stmt.body:
@@ -936,6 +942,11 @@ class ZSprog3EmitterV2(EmitHost):
                 fp.emit_mul_fp(expr.left, expr.right, dst)
             elif isinstance(expr, DivFpExpr):
                 fp.emit_div_fp(expr.left, expr.right, dst)
+        elif isinstance(expr, AddrExpr):
+            addr = self._shared_block_addr(expr.target)
+            if addr is None:
+                return
+            self.emit(f"LDI {dst}, {addr}", f"ADDR:{expr.target}")
         else:
             self.errors.append(f"Niet-ondersteunde expressie in emitter: {type(expr).__name__}")
 

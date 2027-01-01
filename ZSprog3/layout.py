@@ -5,14 +5,17 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 
 from transformer import (
+    AddrExpr,
     AtomicBlock,
     BinOp,
+    BindStmt,
     Block,
     ConstDecl,
     ConstRef,
     ContextCall,
     TryContextCall,
     IfStmt,
+    IndexAssign,
     MatchCondArm,
     MatchDefaultArm,
     MatchStmt,
@@ -84,6 +87,7 @@ class ProgramLayout:
     blocks: dict[str, BlockLayout]
     block_bindings: list[BlockBinding]
     fp_scale: int | None = None
+    addr_slots: dict[str, str] = field(default_factory=dict)
 
 
 def _eval_const_expr_layout(expr: object, env: dict[str, int]) -> int:
@@ -202,6 +206,31 @@ def compute_layout(
     shared_blocks: dict[str, SharedBlock] = {}
     block_layouts: dict[str, BlockLayout] = {}
     calls_by_block: list[tuple[str, list[ContextCall | TryContextCall]]] = []
+    addr_slots: dict[tuple[str, int], str] = {}
+
+    # addr_slots_out = {f"{blk}[{idx}]": target for (blk, idx), target in addr_slots.items()}
+
+    def _collect_addr_stores(stmts: list[object]) -> None:
+        for st in stmts:
+            if isinstance(st, IndexAssign) and isinstance(st.index, int) and isinstance(st.value, AddrExpr):
+                key = (st.target, st.index)
+                prev = addr_slots.get(key)
+                if prev is not None and prev != st.value.target:
+                    errors.append(
+                        LayoutError("CPU0", f"Conflicterende ADDR-opslag op {st.target}[{st.index}]")
+                    )
+                addr_slots[key] = st.value.target
+            elif isinstance(st, (SyncStmt, AtomicBlock, RepeatTimes, RepeatUntil, MsgRead)):
+                _collect_addr_stores(st.body)
+            elif isinstance(st, IfStmt):
+                _collect_addr_stores(st.then_body)
+                _collect_addr_stores(st.else_body)
+            elif isinstance(st, TryContextCall):
+                _collect_addr_stores(st.exception_body)
+            elif isinstance(st, MatchStmt):
+                for arm in st.arms:
+                    if isinstance(arm, (MatchDefaultArm, MatchCondArm, MatchValueArm)):
+                        _collect_addr_stores(arm.body)
 
     shared_cursor = 0
     pool_counter = 0
@@ -259,6 +288,9 @@ def compute_layout(
                 )
             )
         block_layouts[bname] = bl
+
+        if block.kind == "CPU0":
+            _collect_addr_stores(block.stmts)
 
         calls: list[ContextCall | TryContextCall] = []
         _collect_bindings(bname, block.stmts, calls)
@@ -324,8 +356,43 @@ def compute_layout(
                     )
                 )
 
+    def _resolve_binds(ctx_name: str, bl: BlockLayout, stmts: list[object], bound: set[str]) -> None:
+        for st in stmts:
+            if isinstance(st, BindStmt):
+                if st.alias in bound or st.alias in bl.param_aliases or st.alias in bl.offsets:
+                    errors.append(LayoutError(ctx_name, f"Dubbele of conflicterende BIND voor '{st.alias}'"))
+                    continue
+                if not isinstance(st.source_index, int):
+                    errors.append(LayoutError(ctx_name, f"BIND-bron '{st.source_block}' vereist constante index"))
+                    continue
+                src_block = bl.param_aliases.get(st.source_block, st.source_block)
+                target_shared = addr_slots.get((src_block, st.source_index))
+                if target_shared is None:
+                    errors.append(
+                        LayoutError(ctx_name, f"Kan BIND '{st.alias}' niet herleiden uit {st.source_block}[{st.source_index}]")
+                    )
+                    continue
+                bl.param_aliases[st.alias] = target_shared
+                bound.add(st.alias)
+            elif isinstance(st, (SyncStmt, AtomicBlock, RepeatTimes, RepeatUntil, MsgRead)):
+                _resolve_binds(ctx_name, bl, st.body, bound)
+            elif isinstance(st, IfStmt):
+                _resolve_binds(ctx_name, bl, st.then_body, bound)
+                _resolve_binds(ctx_name, bl, st.else_body, bound)
+            elif isinstance(st, MatchStmt):
+                for arm in st.arms:
+                    if isinstance(arm, (MatchDefaultArm, MatchCondArm, MatchValueArm)):
+                        _resolve_binds(ctx_name, bl, arm.body, bound)
+
+    for ctx_name, ctx in context_blocks.items():
+        bl = block_layouts.get(ctx_name)
+        if bl is not None:
+            _resolve_binds(ctx_name, bl, ctx.stmts, set())
+
     if strict and errors:
         raise ProgramLayoutError(errors)
+
+    addr_slots_out = {f"{blk}[{idx}]": target for (blk, idx), target in addr_slots.items()}
 
     return ProgramLayout(
         pool_limit=pool_limit,
@@ -337,6 +404,7 @@ def compute_layout(
         blocks=block_layouts,
         block_bindings=bindings,
         fp_scale=resolved.map_config.scale,
+        addr_slots=addr_slots_out,
     )
 
 
@@ -389,12 +457,23 @@ def format_layout_text(layout: ProgramLayout) -> str:
     else:
         lines.append("SHARED_BLOCKS: (geen)")
 
+    lines.append("")
+    if layout.addr_slots:
+        lines.append("ADDR_SLOTS (compile-time descriptor -> SHARED):")
+        for slot_ref, target in layout.addr_slots.items():
+            lines.append(f"  {slot_ref} -> {target}")
+    else:
+        lines.append("ADDR_SLOTS: (geen)")
+
     for name, bl in layout.blocks.items():
         params = f"({', '.join(bl.params)})" if bl.params else ""
         lines.append("")
         lines.append(f"[{bl.kind}] {name}{params}  private_frame_size={bl.frame_size}")
         if bl.param_aliases:
-            aliases = ", ".join(f"{p} -> SHARED:{target}" for p, target in bl.param_aliases.items())
+            aliases = ", ".join(
+                f"{p} -> SHARED:{target} (compile-time)"
+                for p, target in bl.param_aliases.items()
+            )
             lines.append(f"  aliases: {aliases}")
         if not bl.offsets:
             lines.append("  (geen PRIVATE-declaraties)")

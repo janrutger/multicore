@@ -17,28 +17,21 @@ Dit document verzamelt toekomstige uitbreidingen voor **ZSprog3** (na **v3.0.0**
 
 ## 2. Geheugenblokken als pointer doorgeven (`ADDR` / `BIND`)
 
-* **Status:** Open (tweede vastgelegde wens)
-* **Semantiek:**
-  * In `CPU0` / aanroeper: het adres van een gedeeld blok opslaan als waarde in een ander blok, bijvoorbeeld:
-    ```zsp
-    buff[3] = ADDR(arena)
-    ```
-  * In de `CONTEXT`: die waarde weer terughalen en koppelen als een block-alias op een bestaand `CPU0`-`SharedBlock` (analoog aan `param_aliases` bij `CONTEXT`), bijvoorbeeld:
-    ```zsp
-    BIND arenacontext = buff[3]
-    ```
-  * Daarna moet `arenacontext` op dezelfde manier bruikbaar zijn als een directe `BLOCK:`-parameter (indexering `arenacontext[i]` én `ATOMIC arenacontext { ... }` met hetzelfde compile-time lock-adres als `arena`).
-* **Contract / SternZ32-begrenzing:**
-  * `ADDR` en `BIND` werken **uitsluitend** op `SharedBlock`-declaraties die in `CPU0` bekend zijn.
-  * `CONTEXT`-blokken mogen **nooit** zelf `SHARED`-geheugen reserveren, claimen of losse runtime-adressen als nieuwe blokken behandelen.
-  * Omdat de compiler de bron naar een bekend `SharedBlock` herleidt, is `ATOMIC` geen runtime-lock-probleem: `_alloc_atomic_lock` kan hetzelfde vaste lock-adres gebruiken als bij een `BLOCK:`-argument.
-* **Doel:** Maakt indirectie en samengestelde gedeelde structuren mogelijk (blok met adressen naar andere blokken), zodat een `CONTEXT` niet afhankelijk is van één enkele `BLOCK:`-parameter, zonder extra runtime-locks of GC/allocator-complexiteit.
-* **Laag:** `grammar.lark`, `transformer.py`, `validate.py`, `layout.py` en `emit_v2.py`.
-* **Open ontwerpvragen / checks:**
-  * **Herleidbaarheid & foutpad:** Hoe dwingen we in `validate.py` / `layout.py` af dat een `BIND`-bron compile-time aan een `CPU0`-`SharedBlock` koppelbaar is (en geven we een harde compile-fout bij onbekende/ambigue bronnen)?
-  * **Alias-conflicten:** Hoe gaat `layout.py` om met meerdere `BIND`-punten of `param_aliases` op hetzelfde symbool zonder conflicterende alias-fouten?
-  * **`header_words`-consistentie:** Klopt de offset tussen `ADDR(arena)` en `_shared_block_addr` in `emit_v2.py` (geen dubbele optelling van `sb.header_words`)?
-* **Exit-criterium:** Als de alias-herleiding voor `BIND` in de praktijk te lastig blijkt, deze stap laten vallen en het plan daarop inkorten, oflaten vallen
+* **Status:** Afgerond in v3.0.2 (compile-time v1; tweede vastgelegde wens vervuld)
+* **Implementatie:**
+  * `grammar.lark`: `ADDR(IDENT)`-expressie en `BIND IDENT = IDENT [const_expr]`-statement.
+  * `transformer.py`: `AddrExpr`, `BindStmt` en herleiding van `source_index` naar een integer via `_eval_const_expr` in `resolve_constants()`.
+  * `validate.py`: `ADDR` beperkt tot `CPU0`-gedeelde blokken; `BIND` beperkt tot `CONTEXT`-blokken zonder naamconflicten, met geldige blok-bron en niet-negatieve constante index.
+  * `layout.py`: `_collect_addr_stores` -> `ProgramLayout.addr_slots`, `_resolve_binds` -> `BlockLayout.param_aliases` en weergave in `format_layout_text()`.
+  * `emit_v2.py`: `AddrExpr` als `LDI <dst>, <addr>` (`ADDR:<target>`) en check op opgeloste `BIND`-aliases.
+  * Geverifieerd met `scripts/addr_bind_smoke.zsp` en `scripts/mandelbrotBIND.zsp`.
+* **Bekende grenzen / restpunten (niet blokkerend voor v1):**
+  * Meerdere `BLOCK:`-callers op dezelfde `CONTEXT` blijven een algemene eigenschap van het per-`CONTEXT` `param_aliases`-model.
+  * Legacy `emit.py` (`--emitter v1`) ondersteunt `ADDR`/`BIND` niet en wordt in `compiler.py` nog niet expliciet geblokkeerd.
+  * In `layout.py` loopt `_resolve_binds` nog niet door `TryContextCall.exception_body` en de uitgecommentarieerde `# addr_slots_out`-regel staat er nog.
+* **Doel:** Maakt indirectie en samengestelde gedeelde structuren mogelijk (blok met adressen naar andere blokken) zonder extra runtime-locks of GC/allocator-complexiteit.
+* **Exit-criterium:** Als de alias-herleiding voor `BIND` in de praktijk te lastig blijkt, deze stap laten vallen en het plan daarop inkorten.
+
 
 ---
 

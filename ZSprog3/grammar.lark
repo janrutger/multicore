@@ -42,6 +42,7 @@ scalar_decl: IDENT "(" const_expr ")"
 
 // --- STATEMENTS ---
 ?stmt: assign_stmt
+     | bind_stmt
      | poke_stmt
      | prtc_stmt
      | plot_stmt
@@ -55,6 +56,8 @@ scalar_decl: IDENT "(" const_expr ")"
      | match_stmt
      | context_call
      | try_context_call
+
+bind_stmt: "BIND" IDENT "=" IDENT "[" const_expr "]"
 
 try_context_call: "TRY" IDENT "(" ctx_arg ")" ("RETRY" retry_count)? ("EXCEPTION" block_body)?
 retry_count: INT | IDENT
@@ -114,6 +117,7 @@ COMP_OP: "==" | ">" | "<"
        | "FROM_FP" "(" expr ")"          -> from_fp
        | "MUL" "(" expr "," expr ")"     -> mul_fp
        | "DIV" "(" expr "," expr ")"     -> div_fp
+       | "ADDR" "(" IDENT ")"            -> addr_expr
        | "KEY"                           -> key_expr
        | IDENT "[" expr "]"              -> index_read
        | "-" factor                      -> neg
