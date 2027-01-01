@@ -35,6 +35,7 @@ from transformer import (
     ToFpExpr,
     AddrExpr,
     BindStmt,
+    RndExpr,
 )
 
 
@@ -185,6 +186,16 @@ def validate_program(program: Program, *, strict: bool = True) -> list[Validatio
             if isinstance(node, AddrExpr):
                 if block.kind != "CPU0" or node.target not in blocks_decl:
                     err(bname, f"ADDR vereist een CPU0-gedeeld blok, kreeg '{node.target}'")
+                return
+            if isinstance(node, RndExpr):
+                if node.seed not in scalars:
+                    err(bname, f"RND vereist een gedeclareerde scalaire PRIVATE seed-variabele, kreeg '{node.seed}'")
+                if (
+                    isinstance(node.size, bool)
+                    or not isinstance(node.size, int)
+                    or not (1 <= node.size <= 32)
+                ):
+                    err(bname, f"RND size moet een constante in 1..32 zijn (kreeg {node.size!r})")
                 return
 
         def check_atom(node: object, *, allow_const: bool = True) -> None:

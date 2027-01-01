@@ -1,0 +1,48 @@
+MAP {
+    POOL 128
+    SCALE 1000
+
+    CONST BITS_8 = 8
+    CONST BITS_4 = 4
+
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        seed(1967)
+        s_start(0)
+        s_end(0)
+        sum_rnd(0)
+        diff_rnd(0)
+        fp_mul_rnd(0)
+        fp_nested(0)
+    }
+
+    s_start = seed
+
+    # 1. Twee RND-draws in één integer BinOp (+)
+    sum_rnd = RND(seed, BITS_8) + RND(seed, BITS_8)
+
+    # 2. Twee RND-draws in één integer BinOp (-)
+    diff_rnd = RND(seed, BITS_4) - RND(seed, BITS_4)
+
+    # 3. Twee RND-draws in fixed-point MUL() -> (lhs * rhs) / SCALE
+    fp_mul_rnd = MUL(RND(seed, BITS_8), RND(seed, BITS_8))
+
+    # 4. RND gecombineerd met een geneste fixed-point MUL()
+    fp_nested = MUL(RND(seed, BITS_8), MUL(RND(seed, BITS_8), RND(seed, BITS_8)))
+
+    s_end = seed
+
+    POKE(2058, s_start)
+    POKE(2059, s_end)
+    POKE(2060, sum_rnd)
+    POKE(2061, diff_rnd)
+    POKE(2062, fp_mul_rnd)
+    POKE(2063, fp_nested)
+}

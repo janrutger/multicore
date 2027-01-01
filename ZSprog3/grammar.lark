@@ -113,14 +113,15 @@ COMP_OP: "==" | ">" | "<"
      | term "%" factor                   -> mod
      | factor
 
-?factor: "TO_FP" "(" expr ")"            -> to_fp
-       | "FROM_FP" "(" expr ")"          -> from_fp
-       | "MUL" "(" expr "," expr ")"     -> mul_fp
-       | "DIV" "(" expr "," expr ")"     -> div_fp
-       | "ADDR" "(" IDENT ")"            -> addr_expr
-       | "KEY"                           -> key_expr
-       | IDENT "[" expr "]"              -> index_read
-       | "-" factor                      -> neg
+?factor: "TO_FP" "(" expr ")"                -> to_fp
+       | "FROM_FP" "(" expr ")"              -> from_fp
+       | "MUL" "(" expr "," expr ")"         -> mul_fp
+       | "DIV" "(" expr "," expr ")"         -> div_fp
+       | "ADDR" "(" IDENT ")"                -> addr_expr
+       | "RND" "(" IDENT "," const_expr ")"  -> rnd_expr
+       | "KEY"                               -> key_expr
+       | IDENT "[" expr "]"                  -> index_read
+       | "-" factor                          -> neg
        | "(" expr ")"
        | INT
        | IDENT

@@ -1,3 +1,28 @@
+ZSprog3 v3.0.4 — Release Notes (RND(seed, size) hardwarematige rnd32)
+====================================================================
+
+Samenvatting
+- Vierde wens uit het backlog afgerond: ondersteuning voor worker-lokale pseudo-random getallen via `val = RND(seed, size)` op basis van de hardwarematige `rnd32`-microcode.
+- De codegen blijft bewust compact op `RND32` met optionele `SHIFTR (32 - size)` voor `size < 32` (geen `MOD`- of `SHIFTL`-workaround in de emitter en geen extra compiler-warnings bij kleine bitbreedtes).
+- Per aanroep wordt de `PRIVATE` seed-variabele bijgewerkt via de `rnd32`-cyclus (`valid_v` -> `mv_tw` -> `rol32_vw` -> `xor_vw` -> `add` -> `rol32_vw` -> `setResult`), zonder gedeelde RNG-locks.
+
+Taal, Validatie & Emitter
+- `RND(seed, size)` als expressie met `seed` als gedeclareerde scalaire `PRIVATE`-variabele en `size` in `1..32` (`size == 32` zonder shift).
+- `validate.py`: `RndExpr`-validatie op bestaande `PRIVATE`-scalar (`scalars`, dus geen `CONST`, `BLOCK` of `CONTEXT`-parameter) en constante `int` `size` in `1..32`.
+- `emit_v2.py`: behoudt `RND32` + `SHIFTR (32 - size)` (bewust zonder `MOD` om sign-quirks te vermijden en zonder `SHIFTL` vanwege ongeclamped shifts in `shftl_vw`/`shftr_vw`).
+
+Gedrag bij kleine `size` & bekende aandachtspunten
+- Bij kleine bitbreedtes (zoals `size = 1` of `size = 4`) kunnen individuele uitkomsten op `0` vallen. Dat is geen `SHIFTR`-bug, maar het wiskundige gevolg van het verschuiven van de 32-bit state wanneer de bovenste bits onder de drempel (`2^(32-size)`) liggen.
+- Voor strikte uniforme bereiken (`0..N-1`) blijft een expliciete range-mapping in user code aan te raden.
+- Meerdere `RND`-aanroepen in één expressie (inclusief combinaties met fixed-point `MUL()`) gelden als opeenvolgende draws die de seed telkens doorschuiven; bij code-review blijft evaluatievolgorde een aandachtspunt.
+
+Verificatie
+- `scripts/rnd_smoke.zsp`: tussen-seeds (`s1`..`s5`) en `POKE`-adressen (`2058`..`2069`) geverifieerd; `r4 = 0` (`s4 = 110604053 < 2^28`) en `r1 = 0` (`s5 = 1589400602 < 2^31`) kloppen exact met `SHIFTR`, inclusief `CONTEXT`-worker (`rnd_worker`).
+- `scripts/rnd_100_smoke.zsp` (`size = 1`, 100 trekkingen): 53 enen / 47 nullen (som 100), eind-seed `455537070`.
+- `scripts/rnd_100_smoke.zsp` (`size = 4`, 800 trekkingen, 16 buckets): gelijkmatige spreiding met `min = 40`, `max = 62`, `zeros = 40` (gemiddelde `50`), eind-seed `715863077`.
+- `scripts/rnd_combo_test.zsp` (meerdere `RND`-draws in `+`, `-`, `MUL()` en geneste `MUL()` met `SCALE = 1000` en `BITS_8`): `s_start = 1967`, `s_end = 3248773726`, `sum_rnd = 127`, `diff_rnd = -12`, `fp_mul_rnd = 23`, `fp_nested = 2` (geen slot- of seed-corruptie).
+
+
 ZSprog3 v3.0.3 — Release Notes (v1-emitter uitgefaseerd, v2 standaard)
 ====================================================================
 

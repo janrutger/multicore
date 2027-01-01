@@ -1,0 +1,82 @@
+MAP {
+    POOL 128
+
+    CONST BITS_8   = 8
+    CONST BITS_4   = 4
+    CONST TAG_DONE = 230
+
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        seed(455537070)
+        s1(0)
+        s2(0)
+        s3(0)
+        s4(0)
+        s5(0)
+        r32_a(0)
+        r32_b(0)
+        r8(0)
+        r4(0)
+        r1(0)
+        worker_val(0)
+        done(0)
+    }
+
+    # 32-bit (geen SHIFTR verwacht)
+    r32_a = RND(seed, 32)
+    s1 = seed
+
+    r32_b = RND(seed, 32)
+    s2 = seed
+
+    # Sub-32-bit met CONST en const_expr
+    r8 = RND(seed, BITS_8)
+    s3 = seed
+
+    r4 = RND(seed, BITS_4)
+    s4 = seed
+
+    r1 = RND(seed, 1)
+    s5 = seed
+
+    # Ook testen binnen een CONTEXT (eigen frame-seed)
+    rnd_worker(VAL:seed)
+
+    REPEAT UNTIL (done == 1) {
+        READ(TAG_DONE, worker_val) {
+            done = 1
+        }
+    }
+
+    POKE(2058, seed)        # eind-seed (moet gelijk zijn aan s5)
+    POKE(2059, r32_a)       # 32-bit uitkomst 1
+    POKE(2060, r32_b)       # 32-bit uitkomst 2 (moet != r32_a zijn)
+    POKE(2061, r8)          # 0..255  (controleer: s3 >> 24)
+    POKE(2062, r4)          # 0..15   (controleer: s4 >> 28)
+    POKE(2063, r1)          # 0..1    (controleer: s5 >> 31)
+    POKE(2064, worker_val)  # 0..255 uit worker
+
+    # Tussen-seeds voor verificatie per stap
+    POKE(2065, s1)          # seed direct na r32_a
+    POKE(2066, s2)          # seed direct na r32_b
+    POKE(2067, s3)          # seed direct na r8
+    POKE(2068, s4)          # seed direct na r4
+    POKE(2069, s5)          # seed direct na r1
+}
+
+CONTEXT rnd_worker(dummy) {
+    DECLARE {
+        wseed(67890)
+        out(0)
+    }
+
+    out = RND(wseed, BITS_8)
+    WRITE(TAG_DONE, out)
+}

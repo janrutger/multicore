@@ -39,6 +39,7 @@ from transformer import (
     ToFpExpr,
     AddrExpr,
     BindStmt,
+    RndExpr,
 )
 
 SLOT_BASE_REG = "X"
@@ -941,6 +942,22 @@ class ZSprog3EmitterV2(EmitHost):
             if addr is None:
                 return
             self.emit(f"LDI {dst}, {addr}", f"ADDR:{expr.target}")
+        elif isinstance(expr, RndExpr):
+            if bl is None or expr.seed not in bl.offsets:
+                self.errors.append(f"Onbekende seed-variabele '{expr.seed}' in {bl.block_name if bl else 'scope'}")
+                return
+            if not isinstance(expr.size, int) or isinstance(expr.size, bool) or not (1 <= expr.size <= 32):
+                self.errors.append(f"RND size moet een constante in 1..32 zijn (kreeg {expr.size!r})")
+                return
+
+            seed_offset = FRAME_BODY_OFFSET + bl.offsets[expr.seed]
+            self.frame_load(seed_offset, dst, f"rnd seed {expr.seed}")
+            self.emit(f"RND32 {dst}, 21", f"rnd32 {expr.seed}")
+            self.frame_store(seed_offset, dst, f"rnd seed {expr.seed}")
+
+            shift = 32 - expr.size
+            if shift > 0:
+                self.emit(f"SHIFTR {dst}, {shift}", f"rnd {expr.size}-bit")
         else:
             self.errors.append(f"Niet-ondersteunde expressie in emitter: {type(expr).__name__}")
 

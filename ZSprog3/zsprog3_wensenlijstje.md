@@ -37,8 +37,9 @@ Dit document verzamelt toekomstige uitbreidingen voor **ZSprog3** (na **v3.0.0**
 
 ## 3. Inline macro's in `MAP` (`MACRO plot(xv, yv, c) { codeblock }`)
 
-* **Status:** Open (derde vastgelegde wens)
-* **Semantiek:**
+* **Status:** Uitgesteld / geparkeerd (derde vastgelegde wens; geen prioriteit tot er concrete noodzaak is)
+* **Reden voor uitstel:** Met de randvoorwaarden uit de afstemming (geen expressies in de aanroep, geen blok-/index-parameters, geen mutatie van parameters, geen eigen `DECLARE`, geen geneste macro's) weegt de extra compiler- en testcomplexiteit op dit moment niet op tegen de praktische winst en transparantie van de taal.
+* **Oorspronkelijke semantiek (bewaard voor latere heroverweging):**
   * In het `MAP`-segment kunnen herbruikbare codeblokken (met optionele parameters) worden gedefinieerd, bijvoorbeeld:
     ```zsp
     MAP {
@@ -48,12 +49,12 @@ Dit document verzamelt toekomstige uitbreidingen voor **ZSprog3** (na **v3.0.0**
     }
     ```
   * Inlining vindt **binnen de ZSprog-code** plaats via een pre-expand pas **vóór `resolve_constants`, `validate.py` en `layout.py`** (geen call-stack of GC-overhead op de hardware, en de emitter hoeft niets van macro's te weten).
-* **Grenzen & beperkingen:**
+* **Oorspronkelijke grenzen & beperkingen:**
   * Een macro mag uitsluitend de waarden uit de aanroep (`IDENT`, `INT` en `CONST`) gebruiken, aangevuld met interne `INT`-literals en `MAP`-`CONST`s — bewuste functionele beperking zonder impliciete toegang tot overige variabelen uit de aanroepende scope.
   * Geen eigen `DECLARE`-blokken in macro's
   * Geen recursie, geen wederkerige expansie en geen geneste `MACRO`-definities (met harde cyclus-/dieptecheck).
   * Geen `BLOCK:`-magie of `ATOMIC`-parametrering in de eerste versie.
-* **Exit-criterium:** Als parameters + substitutie in de pre-expand pas tot rare randgevallen of onleesbare foutmeldingen leiden, terugvallen op parameterloze inline-macro's of de wens schrappen.
+* **Exit-criterium:** Bij heroverweging eerst toetsen op echte herhaling in `.zsp`-scripts; anders parameterloos houden of definitief schrappen.
 * **Doel:** Vermindert duplicatie (zoals `PLOT`-afhandeling in lussen) en behoudt het compacte BASIC-karakter van `.zsp`-scripts.
 * **Laag:** `grammar.lark`, `transformer.py` en pre-expand pas vóór `validate.py` en `layout.py`.
 
@@ -61,20 +62,18 @@ Dit document verzamelt toekomstige uitbreidingen voor **ZSprog3** (na **v3.0.0**
 
 ## 4. Hardwarematige `rnd32` via `val = RND(seed, size)`
 
-* **Status:** Open (vierde vastgelegde wens)
-* **Semantiek:**
-  * In `DECLARE` kan een `PRIVATE` seed-variabele worden ingesteld, bijvoorbeeld `seed(1234)`.
-  * Aanroep als expressie (analoog aan `KEY`):
-    ```zsp
-    val = RND(seed, 8)
-    ```
-  * `size` geeft de gewenste bitbreedte aan (bijv. `8` voor een 8-bit getal); de schaling/reductie vanuit 32-bit gebruikt `32 - size` (zoals de `24`-factor in `rand(A, 24)` in ZScripting).
-  * De onderliggende 32-bit state in `seed` wordt bij elke aanroep bijgewerkt via de `rnd32`-microcode (`valid_v` → `mv_tw` → `rol32_vw` → `xor_vw` → `add` → `rol32_vw` → `setResult`).
+* **Status:** Afgerond in v3.0.4 (vierde vastgelegde wens vervuld)
+* **Implementatie & gemaakte keuzes:**
+  * In `DECLARE` kan een `PRIVATE` seed-variabele worden ingesteld (bijv. `seed(1234)`), aangeroepen als expressie `val = RND(seed, size)` met `size` in `1..32` (`size == 32` zonder shift).
+  * De onderliggende 32-bit state in `seed` wordt bij elke aanroep bijgewerkt via de `rnd32`-microcode (`valid_v` -> `mv_tw` -> `rol32_vw` -> `xor_vw` -> `add` -> `rol32_vw` -> `setResult`) zonder gedeelde RNG-locks.
+  * Codegen behoudt `RND32` + optionele `SHIFTR (32 - size)` in `emit_v2.py` (bewust geen `MOD` om sign-quirks te vermijden en geen `SHIFTL` vanwege ongeclamped shifts in `shftl_vw`/`shftr_vw`).
+  * Geen extra compiler-warnings bij kleine `size`-waarden; het gedrag bij kleine bitbreedtes (mogelijke `0`-uitkomsten) is gedocumenteerd in de release notes.
+  * Meerdere `RND`-aanroepen in één expressie gelden als opeenvolgende draws (met aandachtspunt bij code-review).
+* **Verificatie:**
+  * `scripts/rnd_smoke.zsp`: tussen-seeds en `SHIFTR`-gedrag bij `r4 = 0` en `r1 = 0` bevestigd (inclusief `CONTEXT`-worker).
+  * `scripts/rnd_100_smoke.zsp` (`size = 1`, 100 trekkingen): 53/47 verdeling, eind-seed `455537070`.
+  * `scripts/rnd_100_smoke.zsp` (`size = 4`, 800 trekkingen, 16 buckets): `min = 40`, `max = 62`, `zeros = 40` (gemiddelde `50`), eind-seed `715863077`.
 * **Doel:** Biedt snelle, worker-lokale pseudo-random getallen zonder zware `MUL`/`MOD`-lussen of gedeelde RNG-locks.
-* **Laag:** `grammar.lark`, `transformer.py`, `validate.py`, `compiler.py` (eventuele v1-blokkade), `emit_v2.py` en `assemblerV3.py` / `SternZ32A`.
-* **Open ontwerpvragen:**
-  * **State-mutatie & validatie:** In `validate.py` afdwingen dat `seed` een `PRIVATE`-scalar is (geen `CONST` of `BLOCK`) en `size` in `1..32` valt (bij `32` geen shift).
-  * **Geneste expressies:** Hoe gaan we om met meerdere `RND`-aanroepen in één expressie (bijv. `a = RND(seed, 8) + RND(seed, 8)` — bewust toestaan als opeenvolgende draws of waarschuwen)?
 
 ---
 

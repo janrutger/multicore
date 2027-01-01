@@ -1,0 +1,60 @@
+MAP {
+    POOL 128
+
+    CONST N_SAMPLES = 800
+    CONST BITS_4    = 4
+    CONST BINS      = 16
+
+    MEMORY {
+        PROGRAM 2048
+        SHARED  1024
+        PRIVATE 512
+    }
+}
+
+CPU0 {
+    DECLARE {
+        bins[16]
+        seed(123456)
+        i(0)
+        val(0)
+        cur(0)
+        zeros(0)
+        min_bin(999999)
+        max_bin(0)
+    }
+
+    i = 0
+    REPEAT TIMES BINS {
+        bins[i] = 0
+        i = i + 1
+    }
+
+    REPEAT TIMES N_SAMPLES {
+        val = RND(seed, BITS_4)
+        ATOMIC bins {
+            cur = bins[val]
+            cur = cur + 1
+            bins[val] = cur
+        }
+    }
+
+    # Samenvatting voor snelle blik in de geheugendump
+    zeros = bins[0]
+    i = 0
+    REPEAT TIMES BINS {
+        cur = bins[i]
+        IF (cur < min_bin) {
+            min_bin = cur
+        }
+        IF (cur > max_bin) {
+            max_bin = cur
+        }
+        i = i + 1
+    }
+
+    POKE(2700, zeros)    # aantal nullen (bucket 0)
+    POKE(2701, min_bin)  # laagste bucket-telling
+    POKE(2702, max_bin)  # hoogste bucket-telling
+    POKE(2703, seed)     # eind-seed
+}

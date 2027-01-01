@@ -55,6 +55,11 @@ class DivFpExpr:
     left: object
     right: object
 
+@dataclass
+class RndExpr:
+    seed: str
+    size: object  # int na resolve_constants
+
 
 @dataclass
 class VarDecl:
@@ -352,6 +357,9 @@ class SternV3Transformer(Transformer):
     def const_mod(self, items):
         return BinOp("%", items[0], items[1])
 
+    def rnd_expr(self, items):
+        return RndExpr(seed=str(items[0]), size=items[1])
+
     # --- Blocks & Declarations ---
     def cpu0_block(self, items):
         declare = None
@@ -634,6 +642,11 @@ def resolve_constants(program: Program) -> Program:
             return MulFpExpr(subst_expr(node.left), subst_expr(node.right))
         if isinstance(node, DivFpExpr):
             return DivFpExpr(subst_expr(node.left), subst_expr(node.right))
+        if isinstance(node, RndExpr):
+            sz = node.size
+            if not isinstance(sz, int) or isinstance(sz, bool):
+                sz = _eval_const_expr(sz, env, set())
+            return RndExpr(seed=node.seed, size=sz)
             
         return node
 
